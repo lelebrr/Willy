@@ -4,7 +4,7 @@
 #include "IPlugin.h"
 #include <ArduinoJson.h>
 #include <SD.h>
-#include <SPIFFS.h>
+#include <LittleFS.h>
 
 // Diretório de plugins na SD card
 #define PLUGINS_DIR "/plugins"

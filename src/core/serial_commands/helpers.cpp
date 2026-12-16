@@ -11,7 +11,7 @@ bool _setupPsramFs() {
 #ifdef BOARD_HAS_PSRAM
   // PSRamFS.setPartitionSize(ESP.getFreePsram() / 2); // use half of psram
   // PSRamFS.begin() requires specific ESP32-PSRamFS library which may not be available
-  // Using standard LittleFS or SPIFFS instead when PSRamFS is not available
+  // Using standard LittleFS or LittleFS instead when PSRamFS is not available
   serialDevice->println("PSRamFS not available, using standard filesystem");
   psRamFSMounted = false;
   return false;

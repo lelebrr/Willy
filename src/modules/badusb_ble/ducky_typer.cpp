@@ -401,7 +401,7 @@ void key_input(FS fs, String bad_script, HIDInterface *_hid) {
                 Command = lineContent;
                 Argument = "";
             }
-            strcpy(Cmd, Command.c_str());
+            strlcpy(Cmd, Command.c_str(), sizeof(Cmd));
             RepeatTmp = "1";
         }
 

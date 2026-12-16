@@ -2,7 +2,7 @@
 #include "HardwareDetector.h"
 #include "advanced_logger.h"
 #include <SD.h>
-#include <SPIFFS.h>
+#include <LittleFS.h>
 
 // Inicialização de membros estáticos
 std::map<String, std::unique_ptr<IPeripheral>>
@@ -162,20 +162,20 @@ bool PeripheralAbstraction::configurePeripheralPins(
 }
 
 bool PeripheralAbstraction::loadPeripheralConfig(const String &config_path) {
-  if (!SPIFFS.begin(true)) {
+  if (!LittleFS.begin(true)) {
     AdvancedLogger::getInstance().error(
-        LogModule::SYSTEM, "Falha ao montar SPIFFS para carregar configuração");
+        LogModule::SYSTEM, "Falha ao montar LittleFS para carregar configuração");
     return false;
   }
 
-  if (!SPIFFS.exists(config_path)) {
+  if (!LittleFS.exists(config_path)) {
     AdvancedLogger::getInstance().warning(
         LogModule::SYSTEM, "Arquivo de configuração '%s' não encontrado",
         config_path.c_str());
     return false;
   }
 
-  File file = SPIFFS.open(config_path, "r");
+  File file = LittleFS.open(config_path, "r");
   if (!file) {
     AdvancedLogger::getInstance().error(
         LogModule::SYSTEM, "Falha ao abrir arquivo de configuração '%s'",
@@ -212,9 +212,9 @@ bool PeripheralAbstraction::loadPeripheralConfig(const String &config_path) {
 }
 
 bool PeripheralAbstraction::savePeripheralConfig(const String &config_path) {
-  if (!SPIFFS.begin(true)) {
+  if (!LittleFS.begin(true)) {
     AdvancedLogger::getInstance().error(
-        LogModule::SYSTEM, "Falha ao montar SPIFFS para salvar configuração");
+        LogModule::SYSTEM, "Falha ao montar LittleFS para salvar configuração");
     return false;
   }
 
@@ -233,7 +233,7 @@ bool PeripheralAbstraction::savePeripheralConfig(const String &config_path) {
 
   config["timestamp"] = millis();
 
-  File file = SPIFFS.open(config_path, "w");
+  File file = LittleFS.open(config_path, "w");
   if (!file) {
     AdvancedLogger::getInstance().error(
         LogModule::SYSTEM, "Falha ao criar arquivo de configuração '%s'",

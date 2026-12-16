@@ -38,7 +38,6 @@ JsonDocument WillyConfig::toJson() const {
 
   JsonObject _webUI = setting["webUI"].to<JsonObject>();
   _webUI["user"] = webUI.user;
-  _webUI["user"] = webUI.user;
   _webUI["pwd"] = encryptString(webUI.pwd);
   JsonObject _webUISessions = setting["webUISessions"].to<JsonObject>();
   for (size_t i = 0; i < webUISessions.size(); i++) {
@@ -46,7 +45,6 @@ JsonDocument WillyConfig::toJson() const {
   }
 
   JsonObject _wifiAp = setting["wifiAp"].to<JsonObject>();
-  _wifiAp["ssid"] = wifiAp.ssid;
   _wifiAp["ssid"] = wifiAp.ssid;
   _wifiAp["pwd"] = encryptString(wifiAp.pwd);
   setting["wifiMAC"] = wifiMAC; //@IncursioHack

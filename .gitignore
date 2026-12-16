@@ -7,3 +7,7 @@ __pycache__/
 *.pyc
 *.DS_Store
 build/
+# local junk
+C:/
+C*/.platformio/
+compile_output.txt

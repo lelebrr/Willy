@@ -5,7 +5,7 @@
 #include <ArduinoJson.h>
 #include <FS.h>
 #include <SD.h>
-#include <SPIFFS.h>
+#include <LittleFS.h>
 #include <array>
 #include <atomic>
 #include <freertos/FreeRTOS.h>

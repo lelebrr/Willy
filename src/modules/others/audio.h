@@ -1,5 +1,5 @@
-#include <SPIFFS.h>
-// Keep SPIFFS first
+#include <LittleFS.h>
+// Keep LittleFS first
 
 // Playback modes
 enum PlaybackMode {

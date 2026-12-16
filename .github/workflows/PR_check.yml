@@ -32,41 +32,7 @@ jobs:
       fail-fast: false
       matrix:
         board:
-          - {
-              name: "ESP32-S3 - M5Cardputer",
-              env: "m5stack-cardputer",
-              partitions: { bootloader_addr: "0x0000" },
-            }
-          - {
-              name: "ESP32 - M5StickCPlus2",
-              env: "m5stack-cplus2",
-              partitions: { bootloader_addr: "0x1000" },
-            }
-          - {
-              name: "Headless: ESP32-S3",
-              env: "esp32-s3-devkitc-1",
-              partitions: { bootloader_addr: "0x0" },
-            }
-          - {
-              name: "CoreS3",
-              env: "m5stack-cores3",
-              partitions: { bootloader_addr: "0x0" },
-            }
-          - {
-              name: "Launcher based environment: CYD",
-              env: "LAUNCHER_CYD-2432S028",
-              partitions: { bootloader_addr: "0x1000" },
-            }
-          - {
-              name: "ESP32-C5",
-              env: "nm-cyd-c5",
-              partitions: { bootloader_addr: "0x2000" },
-            }
-          - {
-              name: "ESP32-C6",
-              env: "arduino-nesso-n1",
-              partitions: { bootloader_addr: "0x2000" },
-            }
+          - { name: "Willy ESP32-S3 N8R2", env: "willy_release" }
     steps:
       - uses: actions/checkout@v4
 
@@ -91,7 +57,6 @@ jobs:
             version="${GITHUB_SHA::7}"
           fi
 
-          sed -i "s/-DBRUCE_VERSION=/-DBRUCE_VERSION='\"$version\"' ; /g" ./platformio.ini
           sed -i "s/-DGIT_COMMIT_HASH='\"Homebrew\"'/\!echo '-DGIT_COMMIT_HASH=\\\\\\\\\"'\$\(git describe --always --dirty)'\\\\\\\\\"'/g" ./platformio.ini
 
           cat ./platformio.ini
@@ -103,7 +68,7 @@ jobs:
       - name: Upload ${{ matrix.board.name }}
         uses: actions/upload-artifact@v4
         with:
-          name: Bruce-${{ matrix.board.env }}
-          path: Bruce-*.bin
+          name: Willy-${{ matrix.board.env }}
+          path: Willy-*.bin
           retention-days: 5
           if-no-files-found: error

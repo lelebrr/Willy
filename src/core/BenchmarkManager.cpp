@@ -2,7 +2,7 @@
 #include "SystemManager.h"
 #include "advanced_logger.h"
 #include <SD.h>
-#include <SPIFFS.h>
+#include <LittleFS.h>
 #include <WiFi.h>
 #include <esp_heap_caps.h>
 #include <esp_timer.h>

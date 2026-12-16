@@ -815,7 +815,7 @@ unsigned long getAudioDuration(String filepath) {
   if (!isAudioFile(filepath))
     return 0;
 
-  File file = SPIFFS.open(filepath, "r");
+  File file = LittleFS.open(filepath, "r");
   if (!file)
     return 0;
 

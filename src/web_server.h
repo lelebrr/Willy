@@ -3,7 +3,7 @@
 
 #include <ArduinoJson.h>
 #include <FS.h>
-#include <SPIFFS.h>
+#include <LittleFS.h>
 #include <WebServer.h>
 #include <WiFi.h>
 #include <map>
@@ -14,7 +14,7 @@ private:
   ::WebServer server;
   String ssid;
   String password;
-  bool isAuthenticated;
+  String sessionToken; // empty = no active session
   String username;
   static const int BATTERY_PIN = 4;
 

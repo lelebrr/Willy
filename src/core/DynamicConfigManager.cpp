@@ -1,7 +1,7 @@
 #include "DynamicConfigManager.h"
 #include "SystemModel.h"
 #include <SD.h>
-#include <SPIFFS.h>
+#include <LittleFS.h>
 #include <globals.h>
 
 DynamicConfigManager &DynamicConfigManager::getInstance() {

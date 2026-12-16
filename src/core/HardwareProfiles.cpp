@@ -1,7 +1,7 @@
 #include "HardwareProfiles.h"
 #include "HardwareDetector.h"
 #include "advanced_logger.h"
-#include <SPIFFS.h>
+#include <LittleFS.h>
 
 HardwareProfiles &HardwareProfiles::getInstance() {
   static HardwareProfiles instance;
@@ -128,9 +128,9 @@ bool HardwareProfiles::createCustomProfile(const HardwareProfile &profile) {
 }
 
 bool HardwareProfiles::saveProfilesToFile(const String &path) {
-  if (!SPIFFS.begin(true)) {
+  if (!LittleFS.begin(true)) {
     AdvancedLogger::getInstance().error(
-        LogModule::SYSTEM, "Falha ao montar SPIFFS para salvar profiles");
+        LogModule::SYSTEM, "Falha ao montar LittleFS para salvar profiles");
     return false;
   }
 
@@ -160,7 +160,7 @@ bool HardwareProfiles::saveProfilesToFile(const String &path) {
     }
   }
 
-  File file = SPIFFS.open(path, "w");
+  File file = LittleFS.open(path, "w");
   if (!file) {
     AdvancedLogger::getInstance().error(
         LogModule::SYSTEM, "Falha ao criar arquivo de profiles: %s",
@@ -177,20 +177,20 @@ bool HardwareProfiles::saveProfilesToFile(const String &path) {
 }
 
 bool HardwareProfiles::loadProfilesFromFile(const String &path) {
-  if (!SPIFFS.begin(true)) {
+  if (!LittleFS.begin(true)) {
     AdvancedLogger::getInstance().error(
-        LogModule::SYSTEM, "Falha ao montar SPIFFS para carregar profiles");
+        LogModule::SYSTEM, "Falha ao montar LittleFS para carregar profiles");
     return false;
   }
 
-  if (!SPIFFS.exists(path)) {
+  if (!LittleFS.exists(path)) {
     AdvancedLogger::getInstance().warning(
         LogModule::SYSTEM, "Arquivo de profiles não encontrado: %s",
         path.c_str());
     return false;
   }
 
-  File file = SPIFFS.open(path, "r");
+  File file = LittleFS.open(path, "r");
   if (!file) {
     AdvancedLogger::getInstance().error(
         LogModule::SYSTEM, "Falha ao abrir arquivo de profiles: %s",

@@ -1,9 +1,13 @@
 #include "web_server.h"
 
+#include "core/config.h"
+#include <esp_random.h>
 #include <time.h>
 
+extern WillyConfig willyConfig;
+
 WillyWebServer::WillyWebServer(const String &ssid, const String &password)
-    : server(80), ssid(ssid), password(password), isAuthenticated(false) {
+    : server(80), ssid(ssid), password(password) {
 
   // Initialize device state
   deviceState.uptime = millis();
@@ -13,9 +17,9 @@ WillyWebServer::WillyWebServer(const String &ssid, const String &password)
 }
 
 void WillyWebServer::begin() {
-  // Initialize SPIFFS
-  if (!SPIFFS.begin(true)) {
-    Serial.println("Erro ao montar SPIFFS");
+  // Initialize LittleFS
+  if (!LittleFS.begin(true)) {
+    Serial.println("Erro ao montar LittleFS");
     return;
   }
 
@@ -76,6 +80,10 @@ void WillyWebServer::begin() {
 
   server.onNotFound(std::bind(&WillyWebServer::handleNotFound, this));
 
+  // Needed so server.header("Cookie") works
+  const char *hdrs[] = {"Cookie"};
+  server.collectHeaders(hdrs, 1);
+
   // Start server
   server.begin();
   Serial.println("Servidor HTTP iniciado");
@@ -85,28 +93,18 @@ void WillyWebServer::begin() {
 void WillyWebServer::handleClient() { server.handleClient(); }
 
 bool WillyWebServer::checkAuthentication() {
-  if (isAuthenticated)
-    return true;
-
-  // Check for session cookie
-  if (server.hasHeader("Cookie")) {
-    String cookie = server.header("Cookie");
-    if (cookie.indexOf("session_token=") != -1) {
-      isAuthenticated = true;
-      return true;
-    }
-  }
-
-  return false;
+  if (sessionToken.isEmpty() || !server.hasHeader("Cookie"))
+    return false;
+  return server.header("Cookie").indexOf("session_token=" + sessionToken) != -1;
 }
 
 void WillyWebServer::generateToken() {
-  // Simple token generation (in production, use proper crypto)
-  unsigned long seed = millis() + random(1000);
-  String token = String(seed, HEX);
-  server.sendHeader("Set-Cookie",
-                    "session_token=" + token + "; Path=/; Max-Age=3600");
-  isAuthenticated = true;
+  char buf[33];
+  for (int i = 0; i < 4; i++)
+    snprintf(buf + i * 8, 9, "%08x", (unsigned)esp_random());
+  sessionToken = buf;
+  server.sendHeader("Set-Cookie", "session_token=" + sessionToken +
+                                      "; Path=/; Max-Age=3600; HttpOnly");
 }
 
 void WillyWebServer::handleRoot() {
@@ -126,7 +124,7 @@ void WillyWebServer::handleLogin() {
     String password = server.arg("password");
 
     // Simple authentication (in production, use proper hashing)
-    if (username == "admin" && password == "admin") {
+    if (username == willyConfig.webUI.user && password == willyConfig.webUI.pwd) {
       generateToken();
       server.sendHeader("Location", "/dashboard");
       server.send(302, "text/plain", "Login successful!");
@@ -141,7 +139,7 @@ void WillyWebServer::handleLogin() {
 }
 
 void WillyWebServer::handleLogout() {
-  isAuthenticated = false;
+  sessionToken = "";
   server.sendHeader("Set-Cookie", "session_token=; Path=/; Max-Age=0");
   server.sendHeader("Location", "/login");
   server.send(302, "text/plain", "Logged out successfully");
@@ -191,7 +189,7 @@ void WillyWebServer::handleSystem() {
 void WillyWebServer::handleNotFound() { serveFile("/404.html", "text/html"); }
 
 void WillyWebServer::serveFile(const String &path, const String &contentType) {
-  File file = SPIFFS.open(path, "r");
+  File file = LittleFS.open(path, "r");
   if (!file) {
     Serial.println("Arquivo não encontrado: " + path);
     server.send(404, "text/plain", "File not found");
@@ -343,7 +341,7 @@ void WillyWebServer::handleApiSystem() {
 }
 
 void WillyWebServer::handleCss() {
-  File file = SPIFFS.open("/css/style.css", "r");
+  File file = LittleFS.open("/css/style.css", "r");
   if (!file) {
     server.send(404, "text/plain", "CSS file not found");
     return;
@@ -355,7 +353,7 @@ void WillyWebServer::handleCss() {
 }
 
 void WillyWebServer::handleJs() {
-  File file = SPIFFS.open("/js/script.js", "r");
+  File file = LittleFS.open("/js/script.js", "r");
   if (!file) {
     server.send(404, "text/plain", "JS file not found");
     return;
@@ -368,7 +366,7 @@ void WillyWebServer::handleJs() {
 
 void WillyWebServer::handleImages() {
   String path = server.uri();
-  File file = SPIFFS.open(path, "r");
+  File file = LittleFS.open(path, "r");
   if (!file) {
     server.send(404, "text/plain", "Image not found");
     return;
