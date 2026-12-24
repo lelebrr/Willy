@@ -31,7 +31,7 @@ static void anim_set_opa(void *obj, int32_t v) {
   lv_obj_set_style_opa((lv_obj_t *)obj, (lv_opa_t)v, 0);
 }
 static void anim_set_transform_angle(void *obj, int32_t v) {
-  lv_obj_set_style_transform_angle((lv_obj_t *)obj, (int16_t)v, 0);
+  lv_obj_set_style_transform_rotation((lv_obj_t *)obj, (int16_t)v, 0);
 }
 
 // ====================== CONFIGURAÇÕES ======================
@@ -222,7 +222,7 @@ static void start_animations() {
   lv_anim_init(&a);
   lv_anim_set_var(&a, orca_container);
   lv_anim_set_values(&a, -220, 0);
-  lv_anim_set_time(&a, base);
+  lv_anim_set_duration(&a, base);
   lv_anim_set_exec_cb(&a, anim_set_x);
   lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
   lv_anim_start(&a);
@@ -231,9 +231,9 @@ static void start_animations() {
   lv_anim_init(&a);
   lv_anim_set_var(&a, orca_container);
   lv_anim_set_values(&a, -8, 8);
-  lv_anim_set_time(&a, base - 400);
+  lv_anim_set_duration(&a, base - 400);
   lv_anim_set_exec_cb(&a, anim_set_y);
-  lv_anim_set_playback_time(&a, base - 400);
+  lv_anim_set_playback_duration(&a, base - 400);
   lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE);
   lv_anim_start(&a);
 
@@ -241,9 +241,9 @@ static void start_animations() {
   lv_anim_init(&a);
   lv_anim_set_var(&a, orca_tail);
   lv_anim_set_values(&a, -420, 420);
-  lv_anim_set_time(&a, 750);
+  lv_anim_set_duration(&a, 750);
   lv_anim_set_exec_cb(&a, anim_set_transform_angle);
-  lv_anim_set_playback_time(&a, 750);
+  lv_anim_set_playback_duration(&a, 750);
   lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE);
   lv_anim_start(&a);
 
@@ -251,8 +251,8 @@ static void start_animations() {
   lv_anim_init(&a);
   lv_anim_set_var(&a, orca_glow);
   lv_anim_set_values(&a, 120, 255);
-  lv_anim_set_time(&a, 680);
-  lv_anim_set_playback_time(&a, 680);
+  lv_anim_set_duration(&a, 680);
+  lv_anim_set_playback_duration(&a, 680);
   lv_anim_set_exec_cb(&a, anim_set_opa);
   lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE);
   lv_anim_start(&a);
@@ -262,7 +262,7 @@ static void start_animations() {
     lv_anim_init(&a);
     lv_anim_set_var(&a, bubbles[i]);
     lv_anim_set_values(&a, 140, -30);
-    lv_anim_set_time(&a, 1800 + (i * 140));
+    lv_anim_set_duration(&a, 1800 + (i * 140));
     lv_anim_set_delay(&a, i * 120);
     lv_anim_set_exec_cb(&a, anim_set_y);
     lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE);
@@ -273,7 +273,7 @@ static void start_animations() {
     lv_anim_init(&a);
     lv_anim_set_var(&a, circuits[i]);
     lv_anim_set_values(&a, 140, -30);
-    lv_anim_set_time(&a, 2000 + (i * 200));
+    lv_anim_set_duration(&a, 2000 + (i * 200));
     lv_anim_set_delay(&a, i * 150 + 500);
     lv_anim_set_exec_cb(&a, anim_set_y);
     lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE);
@@ -284,7 +284,7 @@ static void start_animations() {
   lv_anim_init(&a);
   lv_anim_set_var(&a, willy_text);
   lv_anim_set_values(&a, 0, 255);
-  lv_anim_set_time(&a, 1100);
+  lv_anim_set_duration(&a, 1100);
   lv_anim_set_delay(&a, base - 300);
   lv_anim_set_exec_cb(&a, anim_set_opa);
   lv_anim_start(&a);
@@ -292,7 +292,7 @@ static void start_animations() {
   lv_anim_init(&a);
   lv_anim_set_var(&a, version_text);
   lv_anim_set_values(&a, 0, 255);
-  lv_anim_set_time(&a, 900);
+  lv_anim_set_duration(&a, 900);
   lv_anim_set_delay(&a, base + 200);
   lv_anim_set_exec_cb(&a, anim_set_opa);
   lv_anim_start(&a);
@@ -300,9 +300,9 @@ static void start_animations() {
 
 // ====================== TRANSITION + FINAL ======================
 static void finish_splash(lv_timer_t *t) {
-  lv_obj_t *parent = (lv_obj_t *)t->user_data;
+  lv_obj_t *parent = (lv_obj_t *)lv_timer_get_user_data(t);
   lv_obj_fade_out(parent, 800, 0);
-  lv_timer_del(t);
+  lv_timer_delete(t);
 }
 
 // ====================== NOVOS EFEITOS QUANTUM ======================
@@ -336,7 +336,7 @@ static void create_quantum_particles(lv_obj_t *parent) {
     int targetY = y + random(-40, 40);
 
     lv_anim_set_values(&a, x, targetX);
-    lv_anim_set_time(&a, 2000 + random(0, 1000));
+    lv_anim_set_duration(&a, 2000 + random(0, 1000));
     lv_anim_set_exec_cb(&a, anim_set_x);
     lv_anim_set_path_cb(&a, lv_anim_path_ease_in_out);
     lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE);
@@ -345,7 +345,7 @@ static void create_quantum_particles(lv_obj_t *parent) {
     lv_anim_init(&a);
     lv_anim_set_var(&a, particle);
     lv_anim_set_values(&a, y, targetY);
-    lv_anim_set_time(&a, 2000 + random(0, 1000));
+    lv_anim_set_duration(&a, 2000 + random(0, 1000));
     lv_anim_set_exec_cb(&a, anim_set_y);
     lv_anim_set_path_cb(&a, lv_anim_path_ease_in_out);
     lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE);
@@ -355,9 +355,9 @@ static void create_quantum_particles(lv_obj_t *parent) {
     lv_anim_init(&a);
     lv_anim_set_var(&a, particle);
     lv_anim_set_values(&a, LV_OPA_40, LV_OPA_100);
-    lv_anim_set_time(&a, 1500);
+    lv_anim_set_duration(&a, 1500);
     lv_anim_set_exec_cb(&a, anim_set_opa);
-    lv_anim_set_playback_time(&a, 1500);
+    lv_anim_set_playback_duration(&a, 1500);
     lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE);
     lv_anim_start(&a);
   }
@@ -385,10 +385,10 @@ static void create_circuit_flow(lv_obj_t *parent) {
     lv_anim_init(&a);
     lv_anim_set_var(&a, node);
     lv_anim_set_values(&a, LV_OPA_20, LV_OPA_100);
-    lv_anim_set_time(&a, 800);
+    lv_anim_set_duration(&a, 800);
     lv_anim_set_delay(&a, i * 100);
     lv_anim_set_exec_cb(&a, anim_set_opa);
-    lv_anim_set_playback_time(&a, 800);
+    lv_anim_set_playback_duration(&a, 800);
     lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE);
     lv_anim_start(&a);
   }
@@ -414,10 +414,10 @@ static void create_neon_pulse(lv_obj_t *parent) {
     lv_anim_init(&a);
     lv_anim_set_var(&a, ring);
     lv_anim_set_values(&a, LV_OPA_20, LV_OPA_80);
-    lv_anim_set_time(&a, 1500);
+    lv_anim_set_duration(&a, 1500);
     lv_anim_set_delay(&a, i * 300);
     lv_anim_set_exec_cb(&a, anim_set_opa);
-    lv_anim_set_playback_time(&a, 1500);
+    lv_anim_set_playback_duration(&a, 1500);
     lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE);
     lv_anim_start(&a);
 
@@ -425,13 +425,13 @@ static void create_neon_pulse(lv_obj_t *parent) {
     lv_anim_init(&a);
     lv_anim_set_var(&a, ring);
     lv_anim_set_values(&a, size, size + 10);
-    lv_anim_set_time(&a, 1500);
+    lv_anim_set_duration(&a, 1500);
     lv_anim_set_delay(&a, i * 300);
     lv_anim_set_exec_cb(&a, [](void *obj, int32_t v) {
       lv_obj_set_size((lv_obj_t *)obj, v, v);
       lv_obj_set_pos((lv_obj_t *)obj, (tftWidth - v) / 2, (tftHeight - v) / 2);
     });
-    lv_anim_set_playback_time(&a, 1500);
+    lv_anim_set_playback_duration(&a, 1500);
     lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE);
     lv_anim_start(&a);
   }

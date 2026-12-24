@@ -46,8 +46,8 @@ MainMenu::MainMenu() {
                        lvgl_rendering_active = true;
                        lv_obj_t *menu_scr = lv_obj_create(NULL);
                        setup_cyber_menu(menu_scr);
-                       lv_scr_load_anim(menu_scr, LV_SCR_LOAD_ANIM_FADE_ON, 500,
-                                        0, true);
+                       lv_screen_load_anim(menu_scr, LV_SCR_LOAD_ANIM_FADE_IN,
+                                           500, 0, true);
                      },
                      true});
 

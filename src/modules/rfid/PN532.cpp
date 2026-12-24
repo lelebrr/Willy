@@ -254,7 +254,7 @@ int PN532::load() {
       dataPages = strData.toInt();
     if (line.startsWith("Pages read:"))
       pageReadSuccess = false;
-    if (line.startsWith("Page "))
+    if (line.startsWith("Page ") || line.startsWith("Block "))
       strAllPages += line + "\n";
   }
 
@@ -270,7 +270,19 @@ int PN532::save(String filename) {
   if (!getFsStorage(fs))
     return FAILURE;
 
-  File file = createNewFile(fs, "/WillyRFID", filename + ".rfid");
+  // Resolve the final name here (same collision rule as createNewFile) so
+  // lastSavedPath reflects the real file even when a _N suffix is appended.
+  if (!(*fs).exists("/WillyRFID"))
+    (*fs).mkdir("/WillyRFID");
+  String base = "/WillyRFID/" + filename;
+  lastSavedPath = base + ".rfid";
+  if ((*fs).exists(lastSavedPath)) {
+    int i = 1;
+    while ((*fs).exists(base + "_" + String(i) + ".rfid"))
+      i++;
+    lastSavedPath = base + "_" + String(i) + ".rfid";
+  }
+  File file = (*fs).open(lastSavedPath, FILE_WRITE);
 
   if (!file) {
     return FAILURE;

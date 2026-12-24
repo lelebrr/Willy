@@ -10,6 +10,7 @@
 #include "core/serial_commands/cli.h"
 #include "core/wifi/wifi_common.h"
 #include "core/willy_logo.h"
+#include "core/willy_selfcheck.h"
 
 // Novos includes para arquitetura MVC e módulos
 #include "core/BenchmarkManager.h"
@@ -708,7 +709,7 @@ void setup() {
     Serial.println("[BOOT] Showing splash screen...");
     Serial.println("[DEBUG] Setting lvgl_rendering_active = true");
     lvgl_rendering_active = true;
-    lv_obj_t *splash_scr = lv_scr_act();
+    lv_obj_t *splash_scr = lv_screen_active();
     show_willy_splash(splash_scr);
     // Drive LVGL rendering for splash duration (~5s)
     unsigned long splashStart = millis();
@@ -738,6 +739,9 @@ void setup() {
     lvgl_rendering_active = false;
     Serial.println("[BOOT] Splash complete. LVGL paused for TFT menu.");
     Serial.println("[DEBUG] Splash complete");
+
+    // Boot hardware self-check: probe each module and show a progress screen
+    willyRunSelfCheck();
 
   } else {
     Serial.println("[WARNING] MODO HEADLESS ATIVADO - Tela não encontrada");

@@ -29,35 +29,33 @@ void panelSleep(bool on) {
 
 // isCharging() is provided by the board-specific interface.cpp
 
-/* LVGL related static variables */
-static lv_disp_draw_buf_t draw_buf;
+/* LVGL related static variables (v9) */
+static lv_display_t *lvDisplay = NULL;
+static lv_indev_t *lvTouch = NULL;
 static lv_color_t *buf1 = NULL;
 static lv_color_t *buf2 = NULL;
-static lv_disp_drv_t disp_drv;
-static lv_indev_drv_t indev_drv;
 
 /* LVGL Thread Safety Mutex */
 SemaphoreHandle_t lvgl_mutex = NULL;
 
-/* Display flushing otimizado com DMA para ESP32-S3 */
-void my_disp_flush(lv_disp_drv_t *disp_drv, const lv_area_t *area,
-                   lv_color_t *color_p) {
+/* Display flushing otimizado para ESP32-S3 (assinatura v9) */
+void my_disp_flush(lv_display_t *disp, const lv_area_t *area,
+                   uint8_t *px_map) {
   uint32_t w = (area->x2 - area->x1 + 1);
   uint32_t h = (area->y2 - area->y1 + 1);
 
   if (spiMutex && xSemaphoreTake(spiMutex, pdMS_TO_TICKS(100)) == pdTRUE) {
-    // Otimização: Usar DMA para transferências maiores
+    // v9 removeu LV_COLOR_16_SWAP: o swap RGB565 é feito aqui.
+    lv_draw_sw_rgb565_swap(px_map, w * h);
+
     tft.startWrite();
     tft.setAddrWindow(area->x1, area->y1, w, h);
-
-    // Usar pushColors padrão (TFT_eSPI não tem pushColorsDMA)
-    tft.pushColors((uint16_t *)&color_p->full, w * h);
-
+    tft.pushColors((uint16_t *)px_map, w * h);
     tft.endWrite();
     xSemaphoreGive(spiMutex);
   }
 
-  lv_disp_flush_ready(disp_drv);
+  lv_display_flush_ready(disp);
 }
 
 /* Read the touchpad */
@@ -104,13 +102,13 @@ void updateTouchPoint() {
 #endif
 }
 
-void my_touchpad_read(lv_indev_drv_t *indev_driver, lv_indev_data_t *data) {
+void my_touchpad_read(lv_indev_t *indev, lv_indev_data_t *data) {
   if (touchPoint.pressed) {
-    data->state = LV_INDEV_STATE_PR;
+    data->state = LV_INDEV_STATE_PRESSED;
     data->point.x = touchPoint.x;
     data->point.y = touchPoint.y;
   } else {
-    data->state = LV_INDEV_STATE_REL;
+    data->state = LV_INDEV_STATE_RELEASED;
   }
 }
 
@@ -118,53 +116,48 @@ void initLVGL() {
   usbSerial.println("[LVGL] Starting lv_init()...");
   lv_init();
 
+  // v9: fonte de tick em tempo de execução (substitui LV_TICK_CUSTOM)
+  lv_tick_set_cb((lv_tick_get_cb_t)millis);
+
   // Create the LVGL mutex for thread safety
   lvgl_mutex = xSemaphoreCreateMutex();
 
   usbSerial.println("[LVGL] lv_init() done.");
 
-  // Otimização: Buffer maior para ESP32-S3 com PSRAM
-  size_t buffer_size =
-      tftWidth * 20; // 20 lines buffer (otimizado para performance)
-  usbSerial.printf("[LVGL] Buffer size: %d bytes\n",
-                   buffer_size * sizeof(lv_color_t));
+  // Buffer de 20 linhas. v9: set_buffers espera o tamanho em BYTES.
+  size_t buffer_px = tftWidth * 20;
+  size_t buffer_bytes = buffer_px * sizeof(lv_color_t);
+  usbSerial.printf("[LVGL] Buffer size: %u bytes\n", (unsigned)buffer_bytes);
 
   if (psramFound()) {
     usbSerial.println("[LVGL] PSRAM found, allocating...");
-    buf1 = (lv_color_t *)ps_malloc(buffer_size * sizeof(lv_color_t));
-    buf2 = (lv_color_t *)ps_malloc(buffer_size * sizeof(lv_color_t));
+    buf1 = (lv_color_t *)ps_malloc(buffer_bytes);
+    buf2 = (lv_color_t *)ps_malloc(buffer_bytes);
     usbSerial.printf("[LVGL] PSRAM buffers: buf1=%p, buf2=%p\n", buf1, buf2);
   }
 
   if (!buf1) {
     usbSerial.println("[LVGL] Allocating buf1 in internal RAM...");
-    buf1 = (lv_color_t *)malloc(buffer_size * sizeof(lv_color_t));
+    buf1 = (lv_color_t *)malloc(buffer_bytes);
   }
   if (!buf2) {
     usbSerial.println("[LVGL] Allocating buf2 in internal RAM...");
-    buf2 = (lv_color_t *)malloc(buffer_size * sizeof(lv_color_t));
+    buf2 = (lv_color_t *)malloc(buffer_bytes);
   }
   usbSerial.printf("[LVGL] Final buffers: buf1=%p, buf2=%p\n", buf1, buf2);
 
-  lv_disp_draw_buf_init(&draw_buf, buf1, buf2, buffer_size);
-  usbSerial.println("[LVGL] draw_buf initialized.");
+  /* v9: cria display, define flush e buffers (modo parcial) */
+  lvDisplay = lv_display_create(tftWidth, tftHeight);
+  lv_display_set_flush_cb(lvDisplay, my_disp_flush);
+  lv_display_set_buffers(lvDisplay, buf1, buf2, buffer_bytes,
+                         LV_DISPLAY_RENDER_MODE_PARTIAL);
+  usbSerial.println("[LVGL] display registered.");
 
-  /*Initialize the display*/
-  lv_disp_drv_init(&disp_drv);
-  disp_drv.hor_res = tftWidth;
-  disp_drv.ver_res =
-      tftHeight; // Use actual display height (tftHeight has footer offset)
-  disp_drv.flush_cb = my_disp_flush;
-  disp_drv.draw_buf = &draw_buf;
-  lv_disp_drv_register(&disp_drv);
-  usbSerial.println("[LVGL] display driver registered.");
-
-  /*Initialize the (dummy) input device driver*/
-  lv_indev_drv_init(&indev_drv);
-  indev_drv.type = LV_INDEV_TYPE_POINTER;
-  indev_drv.read_cb = my_touchpad_read;
-  lv_indev_drv_register(&indev_drv);
-  usbSerial.println("[LVGL] input driver registered.");
+  /* v9: cria o input device de toque */
+  lvTouch = lv_indev_create();
+  lv_indev_set_type(lvTouch, LV_INDEV_TYPE_POINTER);
+  lv_indev_set_read_cb(lvTouch, my_touchpad_read);
+  usbSerial.println("[LVGL] input device registered.");
 }
 
 //================================================================================

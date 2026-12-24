@@ -771,8 +771,8 @@ String TagOMatic::save_file_headless(String filename) {
   int result = _rfid->save(filename);
 
   if (result == RFIDInterface::SUCCESS) {
-    // Build and return path
-    return "/WillyRFID/" + filename + ".rfid";
+    // Return the real path save() used (may carry a _N suffix after collision)
+    return _rfid->lastSavedPath;
   }
 
   return ""; // Error
@@ -870,12 +870,12 @@ int TagOMatic::load_file_headless(String filename) {
         _rfid->uid.atqaByte[1] =
             strtoul(atqaStr.substring(2, 4).c_str(), NULL, 16);
       }
-    } else if (line.startsWith("Page ")) {
-      // Format: "Page 0: AA BB CC DD"
+    } else if (line.startsWith("Page ") || line.startsWith("Block ")) {
+      // Format: "Page 0: AA BB CC DD" (or "Block N:" for FeliCa)
       _rfid->strAllPages += line + "\n";
       _rfid->totalPages++;
 
-    } else if (line.startsWith("Data pages:")) {
+    } else if (line.startsWith("Pages total:")) {
       _rfid->dataPages = line.substring(12).toInt();
     }
   }

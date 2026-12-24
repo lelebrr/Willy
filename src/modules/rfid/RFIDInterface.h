@@ -76,6 +76,7 @@ public:
   int dataPages = 0;
   bool pageReadSuccess = false;
   int pageReadStatus = FAILURE;
+  String lastSavedPath = ""; // full path set by save() so callers know the real name after collision rename
 
   virtual ~RFIDInterface() {} // Virtual destructor
 

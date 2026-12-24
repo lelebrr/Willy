@@ -85,7 +85,7 @@ static void arrow_event_cb(lv_event_t *e) {
   if (!tileview_obj)
     return;
   const char *symbol = (const char *)lv_event_get_user_data(e);
-  lv_obj_t *act_tile = lv_tileview_get_tile_act(tileview_obj);
+  lv_obj_t *act_tile = lv_tileview_get_tile_active(tileview_obj);
   if (!act_tile)
     return;
 
@@ -103,7 +103,7 @@ static void cyber_menu_delete_cb(lv_event_t *e) {
   if (menu_data) {
     // LVGL timers are usually cleaned up if 'bar' is deleted,
     // but let's ensure we release the allocated struct.
-    lv_mem_free(menu_data);
+    lv_free(menu_data);
     menu_data = NULL;
   }
   tileview_obj = NULL;
@@ -118,7 +118,7 @@ lv_obj_t *create_cyber_icon(lv_obj_t *parent, const char *icon_text,
                             uint16_t point_count, lv_color_t primary,
                             lv_color_t secondary, lv_color_t accent, int x,
                             int y, void (*click_cb)(lv_event_t *e), int index) {
-  lv_obj_t *btn = lv_btn_create(parent);
+  lv_obj_t *btn = lv_button_create(parent);
   lv_obj_set_size(btn, 80, 80); // Reduced from 90 to 80 to prevent clipping
   lv_obj_set_pos(btn, x, y);
   lv_obj_set_style_bg_color(btn, lv_color_black(), 0);
@@ -155,7 +155,7 @@ lv_obj_t *create_cyber_icon(lv_obj_t *parent, const char *icon_text,
   lv_anim_init(&a_fade);
   lv_anim_set_var(&a_fade, btn);
   lv_anim_set_values(&a_fade, 0, LV_OPA_100);
-  lv_anim_set_time(&a_fade, 400);
+  lv_anim_set_duration(&a_fade, 400);
   lv_anim_set_delay(&a_fade, 100 * index);
   lv_anim_set_exec_cb(&a_fade, anim_set_opa);
   lv_anim_set_path_cb(&a_fade, lv_anim_path_ease_in_out);
@@ -166,7 +166,7 @@ lv_obj_t *create_cyber_icon(lv_obj_t *parent, const char *icon_text,
   lv_anim_init(&a_slide);
   lv_anim_set_var(&a_slide, btn);
   lv_anim_set_values(&a_slide, 40, 0); // Slide up 40px to its aligned center
-  lv_anim_set_time(&a_slide, 400);
+  lv_anim_set_duration(&a_slide, 400);
   lv_anim_set_delay(&a_slide, 100 * index);
   lv_anim_set_exec_cb(&a_slide, anim_set_translate_y);
   lv_anim_set_path_cb(&a_slide, lv_anim_path_ease_in_out);
@@ -177,16 +177,16 @@ lv_obj_t *create_cyber_icon(lv_obj_t *parent, const char *icon_text,
   lv_anim_init(&a_pulse);
   lv_anim_set_var(&a_pulse, btn);
   lv_anim_set_values(&a_pulse, 0, 8); // Shadow thickness pulse
-  lv_anim_set_time(&a_pulse, 1500);
-  lv_anim_set_playback_time(&a_pulse, 1500);
+  lv_anim_set_duration(&a_pulse, 1500);
+  lv_anim_set_playback_duration(&a_pulse, 1500);
   lv_anim_set_repeat_count(&a_pulse, LV_ANIM_REPEAT_INFINITE);
   lv_anim_set_exec_cb(&a_pulse, anim_set_shadow_width);
   lv_anim_start(&a_pulse);
 
   // Hover effect (Modern & Smooth)
   auto hover_cb = [](lv_event_t *e) {
-    lv_obj_t *obj = lv_event_get_target(e);
-    lv_obj_set_style_transform_zoom(obj, 310, 0); // ~1.2x
+    lv_obj_t *obj = (lv_obj_t *)lv_event_get_target(e);
+    lv_obj_set_style_transform_scale(obj, 310, 0); // ~1.2x
     lv_obj_set_style_shadow_width(obj, 25, 0);
     lv_obj_set_style_shadow_spread(obj, 10, 0);
     lv_obj_set_style_shadow_opa(obj, LV_OPA_100, 0);
@@ -195,8 +195,8 @@ lv_obj_t *create_cyber_icon(lv_obj_t *parent, const char *icon_text,
   };
 
   auto nohover_cb = [](lv_event_t *e) {
-    lv_obj_t *obj = lv_event_get_target(e);
-    lv_obj_set_style_transform_zoom(obj, 256, 0); // 1x
+    lv_obj_t *obj = (lv_obj_t *)lv_event_get_target(e);
+    lv_obj_set_style_transform_scale(obj, 256, 0); // 1x
     lv_obj_set_style_shadow_width(obj, 0, 0);
     lv_obj_set_style_border_width(obj, 4, 0);
     // Reset to theme color
@@ -258,14 +258,14 @@ lv_obj_t *create_notification_bar(lv_obj_t *parent) {
   lv_anim_init(&a_notify);
   lv_anim_set_var(&a_notify, notify);
   lv_anim_set_values(&a_notify, 0, LV_OPA_100);
-  lv_anim_set_time(&a_notify, 500);
+  lv_anim_set_duration(&a_notify, 500);
   lv_anim_set_delay(&a_notify, 1000);
   lv_anim_set_exec_cb(&a_notify, anim_set_opa);
   lv_anim_start(&a_notify);
 
   // Allocate safe memory for cross-thread timer usage if not already created
   if (!menu_data) {
-    menu_data = (CyberMenuData *)lv_mem_alloc(sizeof(CyberMenuData));
+    menu_data = (CyberMenuData *)lv_malloc(sizeof(CyberMenuData));
   }
   menu_data->time_label = time_label;
   menu_data->battery_label = battery;
@@ -278,9 +278,10 @@ lv_obj_t *create_notification_bar(lv_obj_t *parent) {
 
 // Callback for top bar updates (Real-time Battery & Time)
 static void update_bar_timer_cb(lv_timer_t *timer) {
-  if (!timer->user_data)
+  void *ud = lv_timer_get_user_data(timer);
+  if (!ud)
     return;
-  CyberMenuData *data = (CyberMenuData *)timer->user_data;
+  CyberMenuData *data = (CyberMenuData *)ud;
 
   // Safety check: ensure labels haven't been deleted
   if (!lv_obj_is_valid(data->time_label))
@@ -314,7 +315,8 @@ void setup_cyber_menu(lv_obj_t *menu) {
 
   // Body container for the rest of the screen (Exactly below the bar)
   lv_obj_t *body = lv_obj_create(menu);
-  lv_obj_set_size(body, LV_PCT(100), LV_VER_RES - 40);
+  lv_obj_set_size(body, LV_PCT(100),
+                  lv_display_get_vertical_resolution(NULL) - 40);
   lv_obj_set_pos(body, 0, 40);
   lv_obj_set_style_bg_opa(body, 0, 0);
   lv_obj_set_style_border_width(body, 0, 0);

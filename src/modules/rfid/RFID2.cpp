@@ -28,7 +28,7 @@ RFID2::RFID2(bool use_i2c) : _use_i2c(use_i2c) {
   mfrc522.SetDriver(*_driver);
 }
 
-RFID2::~RFID2() = default;
+RFID2::~RFID2() { delete _driver; }
 
 bool RFID2::begin() {
   bool i2c_check = check_i2c_address(RFID2_I2C_ADDRESS);
@@ -169,7 +169,7 @@ int RFID2::load() {
       dataPages = strData.toInt();
     if (line.startsWith("Pages read:"))
       pageReadSuccess = false;
-    if (line.startsWith("Page "))
+    if (line.startsWith("Page ") || line.startsWith("Block "))
       strAllPages += line + "\n";
   }
 
@@ -194,7 +194,8 @@ int RFID2::save(String filename) {
       i++;
     filename += String(i);
   }
-  File file = (*fs).open("/WillyRFID/" + filename + ".rfid", FILE_WRITE);
+  lastSavedPath = "/WillyRFID/" + filename + ".rfid";
+  File file = (*fs).open(lastSavedPath, FILE_WRITE);
 
   if (!file) {
     return FAILURE;
@@ -470,7 +471,7 @@ int RFID2::authenticate_mifare_classic(byte block) {
       }
 
       statusB = mfrc522.PCD_Authenticate(
-          MFRC522::PICC_Command::PICC_CMD_MF_AUTH_KEY_A, block, &keyB,
+          MFRC522::PICC_Command::PICC_CMD_MF_AUTH_KEY_B, block, &keyB,
           &mfrc522.uid);
       if (statusB == MFRC522::StatusCode::STATUS_OK)
         break;
@@ -495,9 +496,9 @@ int RFID2::read_mifare_ultralight_data_blocks() {
   byte cc;
   String strPage = "";
 
-  for (byte page = 0; page <= 252; page += 4) {
+  for (int page = 0; page <= 252; page += 4) { // int: byte would wrap at 252+4 and loop forever
     byteCount = sizeof(buffer);
-    status = mfrc522.MIFARE_Read(page, buffer, &byteCount);
+    status = mfrc522.MIFARE_Read((byte)page, buffer, &byteCount);
     if (status != MFRC522::StatusCode::STATUS_OK) {
       return status == MFRC522::StatusCode::STATUS_MIFARE_NACK ? SUCCESS
                                                                : FAILURE;

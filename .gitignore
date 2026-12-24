@@ -1,13 +1,5 @@
-.pio/
-.vscode/
-.cache/
-*.log
-*.bin
-__pycache__/
-*.pyc
-*.DS_Store
-build/
-# local junk
-C:/
-C*/.platformio/
-compile_output.txt
+.pio
+.vscode/.browse.c_cpp.db*
+.vscode/c_cpp_properties.json
+.vscode/launch.json
+.vscode/ipch
