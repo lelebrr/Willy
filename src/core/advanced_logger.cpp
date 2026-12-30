@@ -489,9 +489,18 @@ void AdvancedLogger::writeToSerial(const String &entry) {
 }
 
 void AdvancedLogger::writeToFile(const String &entry) {
-  if (_logFile) {
-    _logFile.println(entry);
+  if (!_logFile)
+    return;
+  _logFile.println(entry);
+  // O SD divide o barramento SPI com o TFT, entao flush por log trava a UI.
+  // Escreve em buffer e descarrega no maximo a cada 3s (o File ja junta em
+  // setores de 512B); rotateLogFile()/end() fecham o arquivo e descarregam.
+  // shortcut: um crash perde ate ~3s de log; se precisar de log de erro
+  // garantido, dar flush imediato quando level >= ERROR em log().
+  uint32_t now = millis();
+  if (now - _lastFlush >= 3000) {
     _logFile.flush();
+    _lastFlush = now;
   }
 }
 

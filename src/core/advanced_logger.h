@@ -194,6 +194,7 @@ private:
   String _currentLogFile;
   uint32_t _startTime;
   uint32_t _lastRotationCheck;
+  uint32_t _lastFlush = 0;
   uint32_t _logCount;
   uint32_t _rateLimitWindowStart = 0;
   uint32_t _rateLimitCounter = 0;
