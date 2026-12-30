@@ -67,6 +67,22 @@ o da direita**. Esc equivale ao primeiro botão, que é sempre o "Nao".
 Consequência importante: **o Reset de Fábrica agora acontece de verdade.** As configurações
 voltam ao padrão, e a versão anterior fica guardada em um arquivo com `bak.` no nome.
 
+### Tela, arquivos e energia
+
+Várias funções da tela tinham virado esboço. Foram restauradas do histórico do git:
+
+- **Lista de arquivos**: o navegador só mostrava o nome selecionado. Agora mostra a lista.
+- **Tela que apagava e não voltava**: cerca de 15 segundos depois de ligar, com o tempo de
+  tela padrão, ela apagava e nada a acendia. Agora qualquer tecla acende, e esse primeiro
+  toque só acende a tela, sem escolher nada.
+- **Brilho**: 100% usava só 39% da força da luz. Agora vai até o máximo.
+- **Barra de status**: mostra SD, GPS, WiFi, WebUI, Bluetooth e WireGuard conforme o estado
+  real, e o relógio quando a hora está acertada. Antes era um texto fixo.
+- **Desligar**: mostrava "Not available". A placa não tem chave de energia, então ele apaga
+  a tela e entra no sono mais profundo. Só o botão RESET religa.
+- **Deep Sleep**: também mostrava "Not available". Agora o botão do joystick acorda o
+  aparelho, que reinicia.
+
 ### Imagens
 
 JPG, GIF, BMP e PNG voltaram a ser desenhados. O código original estava no histórico do
@@ -165,12 +181,15 @@ cópia no cartão quando ele está presente.
 - **Jammers de NRF24 e de infravermelho**: continuam no menu, porque o pedido citou só os
   de RF. No Brasil, bloquear radiocomunicação de propósito pode ser crime, e isso
   vale também para o NRF24.
+- **Toque na placa N8R2**: o firmware dessa placa não lê o toque durante o uso, só o
+  joystick. Ligar isso sem testar poderia gerar toques fantasmas e travar a navegação.
 - **Refatoração de arquivos grandes**: adiada até os testes no aparelho.
 
 ## 7. O que testar primeiro no aparelho
 
 1. Abrir cada menu da tela principal e voltar com Esc.
-2. Config > Energia > Desligar: "Nao" cancela e "Sim" desliga.
+2. Deixar a tela apagar sozinha e acendê-la com o joystick. Depois, Config > Energia:
+   "Desligar" (RESET religa) e "Deep Sleep" (o botão do joystick acorda).
 3. Conferir se os itens `[falso]` aparecem em marrom e só mostram o aviso.
 4. Abrir um JPG, um PNG, um BMP e um GIF em Arquivos.
 5. RFID > Ler e Gravar > Emular URL, com um celular Android e um iPhone.

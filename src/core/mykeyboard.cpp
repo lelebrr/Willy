@@ -7,6 +7,8 @@
 #include "powerSave.h"
 #include "sd_functions.h"
 #include <ArduinoJson.h>
+#include <driver/rtc_io.h>
+#include <esp_sleep.h>
 
 int max_FM_size = tftWidth / (LW * FM) - 1;
 int max_FP_size = tftWidth / (LW)-2;
@@ -1124,16 +1126,38 @@ String num_keyboard(String current_text, int max_size, String textbox_title, boo
     );
 }
 
-void powerOff() { displayWarning("Not available", true); }
+// Deep sleep floats the pins, so the backlight has to be held off
+static void deepSleepStart() {
+    turnOffDisplay();
+#if TFT_BL >= 0
+    pinMode(TFT_BL, OUTPUT);
+    digitalWrite(TFT_BL, LOW);
+    gpio_hold_en((gpio_num_t)TFT_BL);
+#endif
+    esp_deep_sleep_start();
+}
+
+// The board has no power switch: this is deep sleep that only RESET ends
+void powerOff() {
+    displayInfo("Aperte RESET para religar");
+    delay(2000);
+    deepSleepStart();
+}
+
 void goToDeepSleep() {
 #if DEEPSLEEP_WAKEUP_PIN >= 0
+    // The press that chose this option would wake the board up at once
+    while (digitalRead(DEEPSLEEP_WAKEUP_PIN) == DEEPSLEEP_PIN_ACT) delay(10);
+    delay(50);
 
 #if SOC_PM_SUPPORT_EXT0_WAKEUP
+    rtc_gpio_pullup_en((gpio_num_t)DEEPSLEEP_WAKEUP_PIN);
+    rtc_gpio_pulldown_dis((gpio_num_t)DEEPSLEEP_WAKEUP_PIN);
     esp_sleep_enable_ext0_wakeup((gpio_num_t)DEEPSLEEP_WAKEUP_PIN, DEEPSLEEP_PIN_ACT);
 #elif SOC_PM_SUPPORT_EXT1_WAKEUP
     esp_sleep_enable_ext1_wakeup((gpio_num_t)DEEPSLEEP_WAKEUP_PIN, ESP_EXT1_WAKEUP_ANY_LOW);
 #endif
-    esp_deep_sleep_start();
+    deepSleepStart();
 #else
     displayWarning("Not available", true);
 #endif

@@ -130,7 +130,7 @@ bool isCharging() { return false; }
 void _setBrightness(uint8_t brightval) {
 #ifdef TFT_BL
   if (TFT_BL >= 0) {
-    analogWrite(TFT_BL, brightval);
+    analogWrite(TFT_BL, (min<int>(brightval, 100) * 255 + 99) / 100); // brightval is a percentage
   }
 #endif
 }

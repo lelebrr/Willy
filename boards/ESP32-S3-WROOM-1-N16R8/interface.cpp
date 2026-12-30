@@ -256,7 +256,7 @@ bool isCharging() { return false; }
 void _setBrightness(uint8_t brightval) {
 #ifdef TFT_BL
   if (TFT_BL >= 0) {
-    analogWrite(TFT_BL, brightval);
+    analogWrite(TFT_BL, (min<int>(brightval, 100) * 255 + 99) / 100); // brightval is a percentage
   }
 #endif
 }
@@ -277,9 +277,6 @@ void InputHandler(void) {
   // ---- Touch Input (always active if HAS_TOUCH) ----
 #ifdef HAS_TOUCH
   updateTouchPoint();
-  if (wakeUpScreen()) {
-    AnyKeyPress = true;
-  }
 #endif
 
   // ---- Joystick Button (only if detected at startup) ----

@@ -93,9 +93,7 @@ void updateTouchPoint() {
       lastTouchLog = millis();
     }
     touchHeatMap(touchPoint);
-    if (wakeUpScreen()) {
-      AnyKeyPress = true;
-    }
+    AnyKeyPress = true;
   } else {
     touchPoint.pressed = false;
   }
@@ -455,11 +453,29 @@ void displayInfo(String txt, bool waitKeyPress) {
 }
 
 void displayRedStripe(String text, uint16_t fgcolor, uint16_t bgcolor) {
-  tft.fillRect(0, tftHeight - 60, tftWidth, 60, bgcolor);
-  tft.setCursor(10, tftHeight - 50);
-  tft.setTextColor(fgcolor, bgcolor);
-  tft.println(text);
-  tft.setTextColor(willyConfig.priColor, willyConfig.bgColor);
+    // detect if not running in interactive mode -> show nothing onscreen and return immediately
+    // if (server || isSleeping || isScreenOff) return; // webui is running
+
+    int size;
+    if (fgcolor == bgcolor && fgcolor == TFT_WHITE) fgcolor = TFT_BLACK;
+    if (text.length() * LW * FM < (tftWidth - 2 * FM * LW)) size = FM;
+    else size = FP;
+    tft.drawPixel(0, 0, 0);
+    tft.fillRoundRect(10, tftHeight / 2 - 13, tftWidth - 20, 26, 7, bgcolor);
+    tft.setTextColor(fgcolor, bgcolor);
+    if (size == FM) {
+        tft.setTextSize(FM);
+        tft.drawCentreString(text, tftWidth / 2, tftHeight / 2 - 8);
+    } else {
+        tft.setTextSize(FP);
+        int text_size = text.length();
+        if (text_size < (tftWidth - 20) / (LW * FP))
+            tft.drawCentreString(text, tftWidth / 2, tftHeight / 2 - 8);
+        else {
+            tft.drawCentreString(text.substring(0, text_size / 2), tftWidth / 2, tftHeight / 2 - 9);
+            tft.drawCentreString(text.substring(text_size / 2), tftWidth / 2, tftHeight / 2 + 1);
+        }
+    }
 }
 
 void displayTextLine(String txt, bool waitKeyPress) {
@@ -500,6 +516,7 @@ int loopOptions(
     if (index < 0 || index >= (int)options.size()) index = 0;
     bool firstRender = true;
     drawMainBorder();
+    if (menuType == MENU_TYPE_MAIN) drawStatusBar();
     while (1) {
         // Check for shutdown before drawing menu to avoid drawing a black bar on the screen
         if (exit) break;
@@ -801,123 +818,230 @@ void printTitle(String title) {
 
 // Função wakeUpScreen
 bool wakeUpScreen() {
-  // Implementação básica - sempre retorna true
-  return true;
+    previousMillis = millis();
+    if (isScreenOff) {
+        isScreenOff = false;
+        dimmer = false;
+        getBrightness();
+        vTaskDelay(pdMS_TO_TICKS(200));
+        return true;
+    } else if (dimmer) {
+        dimmer = false;
+        getBrightness();
+        vTaskDelay(pdMS_TO_TICKS(200));
+        return true;
+    }
+    return false;
 }
 
 // Função drawStatusBar
 void drawStatusBar() {
-  // Desenha uma barra de status simples na parte superior
-  tft.fillRect(0, 0, tftWidth, STATUS_BAR_HEIGHT, willyConfig.priColor);
-  tft.setCursor(5, 5);
-  tft.setTextColor(willyConfig.bgColor, willyConfig.priColor);
-  tft.print("WILLY ESP32-S3");
+    int i = 0;
+    uint8_t bat = getBattery();
+    uint8_t bat_margin = 85;
+    if (bat > 0) {
+        drawBatteryStatus(bat);
+    } else bat_margin = 26;
+    if (sdcardMounted) {
+        tft.setTextColor(willyConfig.priColor, willyConfig.bgColor);
+        tft.setTextSize(FP);
+        tft.drawString("SD", tftWidth - (bat_margin), 12);
+        i++;
+    } // Indication for SD card on screen
+    if (gpsConnected) {
+        drawGpsSmall(tftWidth - (bat_margin + 23 * i), 7);
+        i++;
+    }
+    if (WiFi.getMode()) {
+        drawWifiSmall(tftWidth - (bat_margin + 23 * i), 7);
+        i++;
+    } // Draw Wifi Symbol beside battery
+    if (isWebUIActive) {
+        drawWebUISmall(tftWidth - (bat_margin + 23 * i), 7);
+        i++;
+    } // Draw Wifi Symbol beside battery
+    if (BLEConnected) {
+        drawBLESmall(tftWidth - (bat_margin + 23 * i), 7);
+        i++;
+    } // Draw BLE beside Wifi
+    if (isConnectedWireguard) {
+        drawWireguardStatus(tftWidth - (bat_margin + 24 * i), 7);
+        i++;
+    } // Draw Wg bedide BLE, if the others exist, if not, beside battery
+
+    if (willyConfig.theme.border) {
+        tft.drawRoundRect(5, 5, tftWidth - 10, tftHeight - 10, 5, willyConfig.priColor);
+        tft.drawLine(5, 25, tftWidth - 6, 25, willyConfig.priColor);
+    }
+
+    if (clock_set) {
+        int clock_fontsize = 1; // Font size of the clock / BRUCE + BRUCE_VERSION
+        setTftDisplay(12, 12, willyConfig.priColor, clock_fontsize, willyConfig.bgColor);
+        tft.fillRect(12, 12, 100, clock_fontsize * LH, willyConfig.bgColor);
+#if defined(HAS_RTC)
+        updateTimeStr(_rtc.getTimeStruct());
+#else
+        updateTimeStr(rtc.getTimeStruct());
+#endif
+        tft.print(timeStr);
+    } else {
+        setTftDisplay(12, 12, willyConfig.priColor, 1, willyConfig.bgColor);
+        tft.print("WILLY " + String(WILLY_VERSION));
+    }
 }
 
 // Funções de ícones pequenos
 void drawWifiSmall(int x, int y) {
-  // Desenha um ícone WiFi simples
-  tft.drawCircle(x + 5, y + 2, 2, willyConfig.priColor);
-  tft.drawCircle(x + 5, y + 5, 4, willyConfig.priColor);
-  tft.drawCircle(x + 5, y + 8, 6, willyConfig.priColor);
+    tft.fillRect(x, y, 16, 16, willyConfig.bgColor);
+    tft.fillCircle(9 + x, 14 + y, 1, willyConfig.priColor);
+    tft.drawArc(9 + x, 14 + y, 4, 6, 130, 230, willyConfig.priColor, willyConfig.bgColor);
+    tft.drawArc(9 + x, 14 + y, 10, 12, 130, 230, willyConfig.priColor, willyConfig.bgColor);
 }
 
 void drawWebUISmall(int x, int y) {
-  // Desenha um ícone de web simples
-  tft.drawCircle(x + 5, y + 5, 4, willyConfig.priColor);
-  tft.drawLine(x + 1, y + 5, x + 9, y + 5, willyConfig.priColor);
-  tft.drawLine(x + 5, y + 1, x + 5, y + 9, willyConfig.priColor);
+    tft.fillRect(x, y, 16, 16, willyConfig.bgColor);
+
+    tft.drawCircle(8 + x, 8 + y, 7, willyConfig.priColor);
+
+    tft.drawLine(3 + x, 4 + y, 14 + x, 4 + y, willyConfig.priColor);
+    tft.drawLine(2 + x, 8 + y, 15 + x, 8 + y, willyConfig.priColor);
+    tft.drawLine(3 + x, 12 + y, 14 + x, 12 + y, willyConfig.priColor);
 }
 
 void drawBLESmall(int x, int y) {
-  // Desenha um ícone BLE simples
-  tft.drawCircle(x + 3, y + 3, 2, willyConfig.priColor);
-  tft.drawCircle(x + 7, y + 7, 2, willyConfig.priColor);
-  tft.drawLine(x + 3, y + 3, x + 7, y + 7, willyConfig.priColor);
+    tft.fillRect(x, 2 + y, 17, 13, willyConfig.bgColor);
+    tft.drawWideLine(8 + x, 8 + y, 4 + x, 5 + y, 2, willyConfig.priColor, willyConfig.bgColor);
+    tft.drawWideLine(8 + x, 8 + y, 4 + x, 13 + y, 2, willyConfig.priColor, willyConfig.bgColor);
+    tft.drawTriangle(8 + x, 8 + y, 8 + x, 2 + y, 13 + x, 5 + y, willyConfig.priColor);
+    tft.drawTriangle(8 + x, 8 + y, 8 + x, 14 + y, 13 + x, 11 + y, willyConfig.priColor);
 }
 
 void drawBLE_beacon(int x, int y, uint16_t color) {
-  // Desenha um beacon BLE
-  tft.drawCircle(x + 5, y + 5, 4, color);
-  tft.fillCircle(x + 5, y + 5, 2, color);
+    tft.fillRect(x, y, 40, 80, willyConfig.bgColor);
+    tft.drawWideLine(40 + x, 53 + y, 2 + x, 26 + y, 5, color, willyConfig.bgColor);
+    tft.drawWideLine(40 + x, 26 + y, 2 + x, 53 + y, 5, color, willyConfig.bgColor);
+    tft.drawWideLine(40 + x, 53 + y, 20 + x, 68 + y, 5, color, willyConfig.bgColor);
+    tft.drawWideLine(40 + x, 26 + y, 20 + x, 12 + y, 5, color, willyConfig.bgColor);
+    tft.drawWideLine(20 + x, 12 + y, 20 + x, 68 + y, 5, color, willyConfig.bgColor);
+    tft.fillTriangle(40 + x, 26 + y, 20 + x, 40 + y, 20 + x, 12 + y, color);
+    tft.fillTriangle(40 + x, 53 + y, 20 + x, 40 + y, 20 + x, 68 + y, color);
 }
 
 void drawGPS(int x, int y) {
-  // Desenha um ícone GPS
-  tft.drawTriangle(x + 2, y + 8, x + 5, y + 2, x + 8, y + 8,
-                   willyConfig.priColor);
-  tft.drawCircle(x + 5, y + 5, 2, willyConfig.priColor);
+    tft.fillRect(x, y, 80, 80, willyConfig.bgColor);
+    tft.drawEllipse(40 + x, 70 + y, 15, 8, willyConfig.priColor);
+    tft.drawArc(40 + x, 25 + y, 23, 7, 0, 340, willyConfig.priColor, willyConfig.bgColor);
+    tft.fillTriangle(40 + x, 70 + y, 20 + x, 64 + y, 60 + x, 64 + y, willyConfig.priColor);
 }
 
 void drawGpsSmall(int x, int y) {
-  // Desenha um ícone GPS pequeno
-  tft.drawTriangle(x + 1, y + 4, x + 3, y + 1, x + 5, y + 4,
-                   willyConfig.priColor);
-  tft.drawPixel(x + 3, y + 3, willyConfig.priColor);
+    tft.fillRect(x, y, 17, 17, willyConfig.bgColor);
+    tft.drawEllipse(9 + x, 14 + y, 4, 3, willyConfig.priColor);
+    tft.drawArc(9 + x, 6 + y, 5, 2, 0, 340, willyConfig.priColor, willyConfig.bgColor);
+    tft.fillTriangle(9 + x, 15 + y, 5 + x, 9 + y, 13 + x, 9 + y, willyConfig.priColor);
 }
 
 void drawCreditCard(int x, int y) {
-  // Desenha um ícone de cartão de crédito
-  tft.drawRect(x, y, 10, 6, willyConfig.priColor);
-  tft.drawLine(x + 2, y + 2, x + 8, y + 2, willyConfig.priColor);
-  tft.drawLine(x + 2, y + 4, x + 8, y + 4, willyConfig.priColor);
+    tft.fillRect(x, y, 70, 50, willyConfig.bgColor);
+    tft.fillRoundRect(x + 5, y + 5, 60, 40, 5, willyConfig.priColor);
+    tft.fillRect(x + 5, y + 15, 60, 10, getColorVariation(willyConfig.priColor, 3, -1));
+    tft.fillRect(x + 10, y + 30, 12, 10, getColorVariation(willyConfig.priColor, 3, 1));
+    tft.drawRect(x + 10, y + 30, 12, 10, getColorVariation(willyConfig.priColor, 5, -1));
+    tft.drawRect(x + 10 + 4, y + 30, 4, 10, getColorVariation(willyConfig.priColor, 5, -1));
+    tft.drawRect(x + 10, y + 33, 5, 4, getColorVariation(willyConfig.priColor, 5, -1));
+    tft.drawRect(x + 17, y + 33, 5, 4, getColorVariation(willyConfig.priColor, 5, -1));
+    tft.fillRect(x + 30, y + 35, 30, 5, getColorVariation(willyConfig.priColor, 5, 1));
 }
 
 void drawMfkey32Icon(int x, int y) {
-  // Desenha ícone MFKEY32
-  tft.drawRect(x, y, 8, 6, willyConfig.priColor);
-  tft.setCursor(x + 10, y);
-  tft.setTextSize(1);
-  tft.print("32");
+    tft.drawRect(x + 2, y + 15, 24, 40, willyConfig.priColor);
+    tft.drawRect(x + 5, y + 18, 18, 12, willyConfig.priColor);
+    tft.drawRect(x + 5, y + 34, 18, 18, willyConfig.priColor);
+    tft.drawLine(x + 5, y + 40, x + 22, y + 40, willyConfig.priColor);
+    tft.drawLine(x + 5, y + 46, x + 22, y + 46, willyConfig.priColor);
+    tft.drawLine(x + 11, y + 34, x + 11, y + 51, willyConfig.priColor);
+    tft.drawLine(x + 17, y + 34, x + 17, y + 51, willyConfig.priColor);
+    tft.drawRect(x + 30, y + 10, 25, 35, willyConfig.priColor);
+    int startX = x + 32;
+    int startY = y + 12;
+    int endX = x + 52;
+    int endY = y + 32;
+    int step = 2;
+    int turns = 0;
+
+    while (startX <= endX && startY <= endY && turns < 3) {
+        for (int i = startX; i <= endX; i++) { tft.drawPixel(i, startY, willyConfig.priColor); }
+        startY += step;
+        for (int i = startY; i <= endY; i++) { tft.drawPixel(endX, i, willyConfig.priColor); }
+        endX -= step;
+        for (int i = endX; i >= startX; i--) { tft.drawPixel(i, endY, willyConfig.priColor); }
+        endY -= step;
+        for (int i = endY; i >= startY; i--) { tft.drawPixel(startX, i, willyConfig.priColor); }
+        startX += step;
+        turns++;
+    }
+    tft.fillRect(x + 40, y + 36, 6, 6, getColorVariation(willyConfig.priColor, 3, 1));
 }
 
 void drawMfkey64Icon(int x, int y) {
-  // Desenha ícone MFKEY64
-  tft.drawRect(x, y, 8, 6, willyConfig.priColor);
-  tft.setCursor(x + 10, y);
-  tft.setTextSize(1);
-  tft.print("64");
+    drawMfkey32Icon(x, y);
+    tft.fillRoundRect(x + 40, y + 6, 24, 14, 4, willyConfig.bgColor);
+    tft.drawRoundRect(x + 40, y + 6, 24, 14, 4, getColorVariation(willyConfig.priColor, 3, -1));
+    tft.drawCircle(x + 48, y + 12, 4, getColorVariation(willyConfig.priColor, 3, -1));
 }
 
 // Funções de footer
 void TouchFooter(uint16_t color) {
-  tft.fillRect(0, tftHeight - 30, tftWidth, 30, color);
-  tft.setCursor(10, tftHeight - 20);
-  tft.setTextColor(willyConfig.bgColor, color);
-  tft.print("Touch Screen Active");
+    tft.drawRoundRect(5, tftHeight + 2, tftWidth - 10, 43, 5, color);
+    tft.setTextColor(color);
+    tft.setTextSize(FM);
+    tft.drawCentreString("ANT", tftWidth / 6, tftHeight + 4, 1);
+    tft.drawCentreString("SEL", tftWidth / 2, tftHeight + 4, 1);
+    tft.drawCentreString("PROX", 5 * tftWidth / 6, tftHeight + 4, 1);
 }
 
 void MegaFooter(uint16_t color) {
-  tft.fillRect(0, tftHeight - 30, tftWidth, 30, color);
-  tft.setCursor(10, tftHeight - 20);
-  tft.setTextColor(willyConfig.bgColor, color);
-  tft.print("Mega Mode Active");
+    tft.drawRoundRect(5, tftHeight + 2, tftWidth - 10, 43, 5, color);
+    tft.setTextColor(color);
+    tft.setTextSize(FM);
+    tft.drawCentreString("Sair", tftWidth / 6, tftHeight + 4, 1);
+    tft.drawCentreString("CIMA", tftWidth / 2, tftHeight + 4, 1);
+    tft.drawCentreString("BAIXO", 5 * tftWidth / 6, tftHeight + 4, 1);
 }
 
 // Função drawBatteryStatus
 void drawBatteryStatus(uint8_t bat) {
-  int x = tftWidth - 40;
-  int y = 5;
+    if (bat == 0) return;
 
-  // Desenha contorno da bateria
-  tft.drawRect(x, y, 30, 12, willyConfig.priColor);
-  tft.fillRect(x + 30, y + 3, 3, 6, willyConfig.priColor);
+    bool charging = isCharging();
 
-  // Desenha nível da bateria
-  int level = map(bat, 0, 100, 0, 26);
-  uint16_t color = (bat > 20) ? TFT_GREEN : (bat > 10) ? TFT_YELLOW : TFT_RED;
-  tft.fillRect(x + 2, y + 2, level, 8, color);
+    uint16_t color = willyConfig.priColor;
+    uint16_t barcolor = willyConfig.priColor;
+    if (bat < 16) barcolor = color = TFT_RED;
+    else if (bat < 34) barcolor = color = TFT_YELLOW;
+    if (charging) color = TFT_GREEN;
 
-  // Mostra porcentagem
-  tft.setCursor(x - 25, y + 2);
-  tft.printf("%d%%", bat);
+    tft.drawRoundRect(tftWidth - 43, 6, 36, 19, 2, charging ? color : willyConfig.bgColor); // (bolder border)
+    tft.drawRoundRect(tftWidth - 42, 7, 34, 17, 2, color);
+    tft.setTextSize(FP);
+    tft.setTextColor(willyConfig.priColor, willyConfig.bgColor);
+    tft.drawRightString((bat == 100 ? "" : " ") + String(bat) + "%", tftWidth - 45, 12, 1);
+    tft.fillRoundRect(tftWidth - 40, 9, 30 * bat / 100, 13, 2, barcolor);
+    tft.drawLine(tftWidth - 30, 9, tftWidth - 30, 9 + 13, willyConfig.bgColor);
+    tft.drawLine(tftWidth - 20, 9, tftWidth - 20, 9 + 13, willyConfig.bgColor);
 }
 
 // Função drawWireguardStatus
 void drawWireguardStatus(int x, int y) {
-  tft.setCursor(x, y);
-  tft.setTextColor(willyConfig.priColor, willyConfig.bgColor);
-  tft.print("WG");
+    tft.fillRect(x, y, 20, 17, willyConfig.bgColor);
+    if (isConnectedWireguard) {
+        tft.drawRoundRect(11 + x, 0 + y, 8, 12, 5, TFT_GREEN);
+        tft.fillRoundRect(10 + x, 8 + y, 10, 8, 0, TFT_GREEN);
+    } else {
+        tft.drawRoundRect(1 + x, 0 + y, 8, 12, 5, willyConfig.priColor);
+        tft.fillRoundRect(0 + x, 8 + y, 10, 8, 0, willyConfig.bgColor);
+        tft.fillRoundRect(6 + x, 8 + y, 10, 10, 0, willyConfig.priColor);
+    }
 }
 
 //================================================================================
@@ -926,8 +1050,10 @@ void drawWireguardStatus(int x, int y) {
 
 // Função getComplementaryColor2
 uint16_t getComplementaryColor2(uint16_t color) {
-  // Retorna uma cor complementar simples
-  return (color ^ 0xFFFF) & 0xFFFF;
+    int r = 31 - ((color >> 11) & 0x1F);
+    int g = 63 - ((color >> 5) & 0x3F);
+    int b = 31 - (color & 0x1F);
+    return (r << 11) | (g << 5) | b;
 }
 
 static void drawButton(
@@ -1050,23 +1176,52 @@ int8_t displayMessage(
 }
 
 // Função turnOffDisplay
-void turnOffDisplay() {
-  // Implementação básica - apenas limpa a tela
-  if (spiMutex && xSemaphoreTake(spiMutex, pdMS_TO_TICKS(1000)) == pdTRUE) {
-    tft.fillScreen(TFT_BLACK);
-    xSemaphoreGive(spiMutex);
-  }
-}
+void turnOffDisplay() { setBrightness(0, false); }
 
 // Funções de arquivo e imagem (implementações básicas)
+#define MAX_ITEMS (int)((tftHeight - 20) / (LH * FM))
 Opt_Coord listFiles(int index, std::vector<FileList> fileList) {
-  Opt_Coord coord;
-  coord.x = 10;
-  coord.y = 30 + (index * 15);
-  coord.size = 10;
-  coord.fgcolor = willyConfig.priColor;
-  coord.bgcolor = willyConfig.bgColor;
-  return coord;
+    Opt_Coord coord;
+    tft.drawPixel(0, 0, willyConfig.bgColor);
+    if (index == 0) {
+        tft.fillScreen(willyConfig.bgColor);
+        tft.drawRoundRect(5, 5, tftWidth - 10, tftHeight - 10, 5, willyConfig.priColor);
+    }
+    tft.setCursor(10, 10);
+    tft.setTextSize(FM);
+    int i = 0;
+    int arraySize = fileList.size();
+    int start = 0;
+    if (index >= MAX_ITEMS) {
+        start = index - MAX_ITEMS + 1;
+        if (start < 0) start = 0;
+    }
+    int nchars = (tftWidth - 20) / (6 * tft.getTextSize());
+    String txt = ">";
+    while (i < arraySize) {
+        if (i >= start) {
+            tft.setCursor(10, tft.getCursorY());
+            if (fileList[i].folder == true)
+                tft.setTextColor(getColorVariation(willyConfig.priColor), willyConfig.bgColor);
+            else if (fileList[i].operation == true) tft.setTextColor(ALCOLOR, willyConfig.bgColor);
+            else { tft.setTextColor(willyConfig.priColor, willyConfig.bgColor); }
+
+            if (index == i) {
+                txt = ">";
+                coord.x = 10 + FM * LW;
+                coord.y = tft.getCursorY();
+                coord.size = nchars;
+                coord.fgcolor =
+                    fileList[i].folder ? getColorVariation(willyConfig.priColor) : willyConfig.priColor;
+                coord.bgcolor = willyConfig.bgColor;
+            } else txt = " ";
+            txt += fileList[i].filename + "                 ";
+            tft.println(txt.substring(0, nchars));
+        }
+        i++;
+        if (i == (start + MAX_ITEMS) || i == arraySize) break;
+    }
+    return coord;
 }
 
 void displayScrollingText(const String &text, Opt_Coord &coord) {
@@ -1105,9 +1260,11 @@ void displayScrollingText(const String &text, Opt_Coord &coord) {
 
 // Função setTftDisplay
 void setTftDisplay(int x, int y, uint16_t fc, int size, uint16_t bg) {
-  tft.setCursor(x, y);
-  tft.setTextColor(fc, bg);
-  tft.setTextSize(size);
+    if (x >= 0 && y < 0) tft.setCursor(x, tft.getCursorY());      // if -1 on x, sets only y
+    else if (x < 0 && y >= 0) tft.setCursor(tft.getCursorX(), y); // if -1 on y, sets only x
+    else if (x >= 0 && y >= 0) tft.setCursor(x, y);               // if x and y > 0, sets both
+    tft.setTextSize(size);
+    tft.setTextColor(fc, bg);
 }
 
 // Função isCharging (se existir)

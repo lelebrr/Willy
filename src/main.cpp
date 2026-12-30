@@ -106,8 +106,17 @@ void __attribute__((weak)) taskInputHandler(void *parameter) {
   while (true) {
     checkPowerSaveTime();
 
-    // Input detection
+    // Input detection. A press that lights the screen up again does nothing else.
+    bool pendingPress = AnyKeyPress;
+    AnyKeyPress = false;
     InputHandler();
+    if (!AnyKeyPress) {
+      AnyKeyPress = pendingPress;
+    } else if (wakeUpScreen()) {
+      NextPress = PrevPress = UpPress = DownPress = false;
+      SelPress = EscPress = AnyKeyPress = false;
+      touchPoint.pressed = false;
+    }
 
     // Only process LVGL when explicitly enabled (splash or cyber menu)
     if (lvgl_rendering_active && lvgl_mutex &&
@@ -259,6 +268,9 @@ void setup_gpio() {
  *********************************************************************/
 void begin_tft() {
   Serial.println("[BOOT] Iniciando tft.init()...");
+#if TFT_BL >= 0
+  gpio_hold_dis((gpio_num_t)TFT_BL); // held off by deep sleep
+#endif
 
   tft.init();
   Serial.println("[DEBUG] tft.init() executado");
