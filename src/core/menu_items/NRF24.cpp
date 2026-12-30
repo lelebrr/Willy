@@ -8,8 +8,6 @@
 #include "modules/NRF24/nrf_fuzzer.h"
 #include "modules/NRF24/nrf_fingerprint.h"
 #include "modules/NRF24/nrf_targeted_jammer.h"
-#include "modules/NRF24/nrf_replay.h"
-#include "modules/NRF24/nrf_impersonation.h"
 #include "modules/NRF24/nrf_unifying.h"
 #include "modules/NRF24/nrf_stealth_exfil.h"
 #include "modules/NRF24/nrf_mass_pairing.h"
@@ -27,6 +25,9 @@ void NRF24Menu::optionsMenu() {
         options.push_back(Option("Espectro", [=]() { nrf_spectrum(&tft.getSPIinstance()); }));
 #endif
     else options.push_back(Option("Espectro", [=]() { nrf_spectrum(&SPI); }));
+
+    options.push_back(Option("Contar Pacotes", nrf_device_fingerprint));
+    options.push_back(Option("Medidor de Sinal", nrf_signal_geolocator));
 
     options.push_back(Option("Jammer NRF", nrf_jammer));
     options.push_back(Option("Jammer Canal", nrf_channel_jammer));
@@ -47,14 +48,12 @@ void NRF24Menu::attacksMenu() {
     options = {
         {"MouseJack Inject", nrf_mousejack_injector},
         {"Smart Fuzzer", nrf_smart_fuzzer},
-        {"Fingerprint", nrf_device_fingerprint},
         {"Target Jammer", nrf_targeted_jammer},
-        {"Replay Attack", nrf_keystroke_replay},
-        {"Impersonation MITM", nrf_device_impersonation},
+        fakeOption("Replay Attack"),
+        fakeOption("Impersonation MITM"),
         {"Unifying Exploit", nrf_unifying_exploit},
         {"Stealth Exfil", nrf_stealth_exfil},
         {"Mass Pairing Brute", nrf_mass_pairing},
-        {"Geo-Locator", nrf_signal_geolocator},
         {"Voltar", [this]() { optionsMenu(); }}
     };
 

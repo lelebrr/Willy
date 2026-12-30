@@ -1,5 +1,4 @@
 #include "main_menu.h"
-#include "../ui/cyber_menu.h"
 #include "display.h"
 #include "utils.h"
 #include <globals.h>
@@ -32,24 +31,15 @@ MainMenu::MainMenu() {
 #endif
       &loraMenu,
 #endif
+#if !defined(LITE_VERSION) || defined(USB_as_HID)
+      &badUsbMenu,
+#endif
       &othersMenu,   &clockMenu,
 #if !defined(LITE_VERSION)
       &connectMenu,
 #endif
       &configMenu,
   };
-
-  // Add Cyber Menu experimental option
-  options.push_back({"Cyber Menu (Exp)",
-                     []() {
-                       extern volatile bool lvgl_rendering_active;
-                       lvgl_rendering_active = true;
-                       lv_obj_t *menu_scr = lv_obj_create(NULL);
-                       setup_cyber_menu(menu_scr);
-                       lv_screen_load_anim(menu_scr, LV_SCR_LOAD_ANIM_FADE_IN,
-                                           500, 0, true);
-                     },
-                     true});
 
   _totalItems = _menuItems.size();
 }

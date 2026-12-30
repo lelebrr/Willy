@@ -20,7 +20,7 @@ void nrf_mass_pairing() {
     tft.println("Mass Pairing Brute");
     tft.setTextSize(FP);
 
-    displayWarning("DEMO EDUCACIONAL");
+    displayWarning("Transmissao real");
     delay(1500);
 
     if (CHECK_NRF_SPI(mode)) {

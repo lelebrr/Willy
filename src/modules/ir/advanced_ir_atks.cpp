@@ -32,18 +32,8 @@ static IRrecv* ir_receiver = nullptr;
 static decode_results ir_results;
 static WebServer* ir_server = nullptr;
 
-// Alvos para ataque múltiplo
-static std::vector<IRTarget> multi_ir_targets;
-
 // Sinais aprendidos
 static std::vector<IRLearnedSignal> learned_signals;
-
-// Banco de dados de marcas
-static const char* IR_BRANDS[] = {
-    "Samsung", "LG", "Sony", "Panasonic", "TCL", "Philips", "Sharp",
-    "Toshiba", "Hisense", "Sanyo", "Hitachi", "JVC", "Grundig",
-    "AOC", "Akai", "Daewoo", "Telefunken", "Bose", "Pioneer", "Onkyo"
-};
 
 //================================================================================
 // FUNÇÕES AUXILIARES
@@ -155,12 +145,11 @@ void advancedIRAtksMenu() {
         {"IR Fuzzer", [=]() { irProtocolFuzzer(); }},
         {"Pattern Learner", [=]() { autoPatternMatcherLearner(); }},
         {"Anti-Replay", [=]() { irAntiReplayVariableTiming(); }},
-        {"IR Jammer", [=]() { irBurstOverloadJammer(); }},
         {"WiFi Remote", [=]() { irWifiRemoteBridge(); }},
-        {"Stealth Blaster", [=]() { stealthLowDutyIRBlaster(); }},
-        {"Device Predictor", [=]() { smartIRDevicePredictor(); }},
-        {"DB Brute Force", [=]() { offlineIRDatabaseBrute(); }},
-        {"Multi-IR Attack", [=]() { synchronizedMultiIRAttack(); }},
+        {"Repetir Comando", [=]() { stealthLowDutyIRBlaster(); }},
+        {"Identificar Marca", [=]() { smartIRDevicePredictor(); }},
+        {"Testar Marca", [=]() { offlineIRDatabaseBrute(); }},
+        {"Varias TVs", [=]() { synchronizedMultiIRAttack(); }},
         {"Waveform View", [=]() { irWaveformVisualizer(); }}
     };
     addOptionToMainMenu();
@@ -599,142 +588,6 @@ void irAntiReplayVariableTiming() {
 }
 
 //================================================================================
-// 4. IR BURST OVERLOAD JAMMER - IMPLEMENTAÇÃO COMPLETA
-//================================================================================
-
-void irBurstOverloadJammer() {
-    IRJammerConfig config;
-
-    options = {
-        {"Todos Protocolos", [&]() {
-            config.all_protocols = true;
-            config.burst_duration_ms = 1000;
-        }},
-        {"NEC/Sharp/LG", [&]() {
-            config.nec = true;
-            config.sony = false;
-            config.samsung = false;
-            config.lg = true;
-            config.burst_duration_ms = 2000;
-        }},
-        {"Samsung/Sony", [&]() {
-            config.nec = false;
-            config.sony = true;
-            config.samsung = true;
-            config.burst_duration_ms = 2000;
-        }},
-    };
-    addOptionToMainMenu();
-    loopOptions(options);
-
-    if (returnToMenu) return;
-
-    if (!initIRAttackMode()) return;
-
-    drawMainBorderWithTitle("IR Jammer");
-    padprintln("");
-    padprintln("Jamming IR ativo...");
-    padprintln("");
-    tft.setTextColor(TFT_RED);
-    padprintln("Controles bloqueados!");
-    tft.setTextColor(willyConfig.priColor);
-    padprintln("");
-    padprintln("ESC para parar");
-
-    ir_attack_running = true;
-    uint32_t burst_count = 0;
-    uint32_t last_update = millis();
-
-    while (ir_attack_running) {
-        // Burst de códigos aleatórios em todos os protocolos
-
-        // NEC burst
-        if (config.nec || config.all_protocols) {
-            for (int i = 0; i < 10; i++) {
-                ir_sender->sendNEC(generateRandomProtocolCode(decode_type_t::NEC), 32);
-                delayMicroseconds(500);
-            }
-        }
-
-        // Samsung burst
-        if (config.samsung || config.all_protocols) {
-            for (int i = 0; i < 10; i++) {
-                ir_sender->sendSAMSUNG(generateRandomProtocolCode(decode_type_t::SAMSUNG), 32);
-                delayMicroseconds(500);
-            }
-        }
-
-        // Sony burst
-        if (config.sony || config.all_protocols) {
-            for (int i = 0; i < 10; i++) {
-                ir_sender->sendSony(generateRandomProtocolCode(decode_type_t::SONY), 20);
-                delayMicroseconds(500);
-            }
-        }
-
-        // RC5 burst
-        if (config.rc5 || config.all_protocols) {
-            for (int i = 0; i < 10; i++) {
-                ir_sender->sendRC5(generateRandomProtocolCode(decode_type_t::RC5), 12);
-                delayMicroseconds(500);
-            }
-        }
-
-        // RC6 burst
-        if (config.rc6 || config.all_protocols) {
-            for (int i = 0; i < 10; i++) {
-                ir_sender->sendRC6(generateRandomProtocolCode(decode_type_t::RC6), 20);
-                delayMicroseconds(500);
-            }
-        }
-
-        // LG burst
-        if (config.lg || config.all_protocols) {
-            for (int i = 0; i < 10; i++) {
-                ir_sender->sendLG(generateRandomProtocolCode(decode_type_t::LG), 28);
-                delayMicroseconds(500);
-            }
-        }
-
-        // Sharp burst
-        if (config.all_protocols) {
-            for (int i = 0; i < 10; i++) {
-                ir_sender->sendSharp(generateRandomProtocolCode(decode_type_t::SHARP), 15);
-                delayMicroseconds(500);
-            }
-        }
-
-        burst_count++;
-        delay(config.interval_ms);
-
-        // Atualiza display
-        if (millis() - last_update > 500) {
-            drawMainBorderWithTitle("IR Jammer");
-            tft.setTextColor(willyConfig.priColor);
-            padprintln("");
-            padprintln("Jamming IR ativo...");
-            padprintln("");
-            padprintln("Bursts: " + String(burst_count));
-            padprintln("Protocolos: 7 ativos");
-            padprintln("");
-            tft.setTextColor(TFT_RED);
-            padprintln("Controles bloqueados!");
-            tft.setTextColor(willyConfig.priColor);
-            padprintln("");
-            padprintln("ESC para parar");
-            last_update = millis();
-        }
-
-        if (check(EscPress)) {
-            ir_attack_running = false;
-        }
-    }
-
-    deinitIRAttackMode();
-    returnToMenu = true;
-}
-
-//================================================================================
 // 5. IR WIFI REMOTE BRIDGE - IMPLEMENTAÇÃO COMPLETA
 //================================================================================
 
@@ -776,91 +629,40 @@ void irWifiRemoteBridge() {
 }
 
 //================================================================================
-// 6. STEALTH LOW-DUTY IR BLASTER - IMPLEMENTAÇÃO COMPLETA
+// 6. REPETIR COMANDO
 //================================================================================
 
-void sendStealthIR(const uint64_t data, uint16_t bits, decode_type_t protocol, const IRStealthConfig& config) {
-    for (int r = 0; r < config.repeat_count; r++) {
-        switch (protocol) {
-            case decode_type_t::NEC:
-                ir_sender->sendNEC(data, bits, 1);
-                delayMicroseconds(config.pulse_gap_us);
-                break;
-
-            case decode_type_t::SAMSUNG:
-                ir_sender->sendSAMSUNG(data, bits, 1);
-                delayMicroseconds(config.pulse_gap_us);
-                break;
-
-            case decode_type_t::SONY:
-                ir_sender->sendSony(data, bits, 1);
-                delayMicroseconds(config.pulse_gap_us);
-                break;
-
-            default:
-                ir_sender->sendData(1, 1, data, bits, true, 0, 33);
-                delayMicroseconds(config.pulse_gap_us);
-                break;
-        }
-
-        delay(50);
-    }
-}
-
 void stealthLowDutyIRBlaster() {
-    if (!initIRAttackMode()) return;
-
+    uint64_t code = 0;
     options = {
-        {"Power TV", [&]() {}},
-        {"Volume Up", [&]() {}},
-        {"Channel Up", [&]() {}},
-        {"Custom NEC", [&]() {}},
+        {"Power TV LG",   [&]() { code = 0x20DF10EF; }},
+        {"Volume + LG",   [&]() { code = 0x20DF40BF; }},
+        {"Canal + LG",    [&]() { code = 0x20DF00FF; }},
+        {"NEC Digitado",  [&]() {
+            String typed = hex_keyboard("", 8, "Codigo NEC (32 bits):");
+            if (typed != "\x1B") code = strtoul(typed.c_str(), nullptr, 16);
+        }},
     };
     addOptionToMainMenu();
-    loopOptions(options);
+    loopOptions(options, MENU_TYPE_SUBMENU, "Repetir Comando");
 
-    if (returnToMenu) return;
+    if (returnToMenu || code == 0) return;
+    if (!initIRAttackMode()) return;
 
-    IRStealthConfig config;
-    config.duty_cycle_percent = 10;
-    config.pulse_gap_us = 2000;
-    config.repeat_count = 5;
-
-    drawMainBorderWithTitle("Stealth IR");
+    drawMainBorderWithTitle("Repetir Comando");
     padprintln("");
-    padprintln("Modo stealth ativo");
-    padprintln("");
-    padprintln("Duty cycle: " + String(config.duty_cycle_percent) + "%");
-    padprintln("Gap: " + String(config.pulse_gap_us) + "us");
-    padprintln("");
-    padprintln("Enviando comando...");
+    padprintln("NEC 0x" + String((uint32_t)code, HEX) + " a cada 0,5 s");
     padprintln("");
     padprintln("ESC para parar");
 
-    ir_attack_running = true;
+    tft.setTextColor(willyConfig.priColor, willyConfig.bgColor);
     uint32_t sent_count = 0;
-
-    while (ir_attack_running) {
-        sendStealthIR(0x20DF10EF, 32, decode_type_t::NEC, config);
-
+    while (!check(EscPress)) {
+        ir_sender->sendNEC(code, 32);
         sent_count++;
+        tft.setCursor(10, tftHeight - 30);
+        tft.print("Enviados: " + String(sent_count));
         delay(500);
-
-        if (millis() % 2000 == 0) {
-            drawMainBorderWithTitle("Stealth IR");
-            tft.setTextColor(willyConfig.priColor);
-            padprintln("");
-            padprintln("Modo stealth ativo");
-            padprintln("");
-            padprintln("Enviados: " + String(sent_count));
-            padprintln("Duty: " + String(config.duty_cycle_percent) + "%");
-            padprintln("");
-            padprintln("ESC para parar");
-        }
-
-        if (check(EscPress)) {
-            ir_attack_running = false;
-        }
     }
 
     deinitIRAttackMode();
@@ -871,79 +673,28 @@ void stealthLowDutyIRBlaster() {
 // 7. SMART IR DEVICE PREDICTOR - IMPLEMENTAÇÃO COMPLETA
 //================================================================================
 
-IRDevicePrediction predictDevice(decode_type_t protocol, uint64_t data, uint16_t bits) {
-    IRDevicePrediction prediction;
-    prediction.confidence = 0;
-
+// Only what the signal itself tells: some protocols belong to one brand, NEC is shared
+static String brandFromSignal(decode_type_t protocol, uint64_t data) {
     switch (protocol) {
-        case decode_type_t::NEC:
-            if ((data >> 16) == 0x20DF) {
-                prediction.brand = "Samsung";
-                prediction.confidence = 85;
-            } else if ((data >> 16) == 0x04FB) {
-                prediction.brand = "LG";
-                prediction.confidence = 80;
-            } else if ((data >> 16) == 0x10EF) {
-                prediction.brand = "TCL";
-                prediction.confidence = 75;
-            } else {
-                prediction.brand = "Generico NEC";
-                prediction.confidence = 50;
-            }
-            break;
-
+        case decode_type_t::NEC: return (data >> 16) == 0x20DF ? "LG" : "NEC, usado por varias";
         case decode_type_t::SAMSUNG:
-        case decode_type_t::SAMSUNG36:
-            prediction.brand = "Samsung";
-            prediction.confidence = 95;
-            break;
-
+        case decode_type_t::SAMSUNG36: return "Samsung";
         case decode_type_t::LG:
-        case decode_type_t::LG2:
-            prediction.brand = "LG";
-            prediction.confidence = 95;
-            break;
-
-        case decode_type_t::SONY:
-            prediction.brand = "Sony";
-            prediction.confidence = 95;
-            break;
-
-        case decode_type_t::PANASONIC:
-            prediction.brand = "Panasonic";
-            prediction.confidence = 95;
-            break;
-
-        case decode_type_t::SHARP:
-            prediction.brand = "Sharp";
-            prediction.confidence = 90;
-            break;
-
+        case decode_type_t::LG2: return "LG";
+        case decode_type_t::SONY: return "Sony";
+        case decode_type_t::PANASONIC: return "Panasonic";
+        case decode_type_t::SHARP: return "Sharp";
+        case decode_type_t::JVC: return "JVC";
         case decode_type_t::RC5:
-        case decode_type_t::RC6:
-            prediction.brand = "Philips/RCA";
-            prediction.confidence = 70;
-            break;
-
-        default:
-            prediction.brand = "Desconhecido";
-            prediction.confidence = 30;
-            break;
+        case decode_type_t::RC6: return "Philips ou compativel";
+        default: return "Desconhecida";
     }
-
-    prediction.suggestedCommands.push_back("Power");
-    prediction.suggestedCommands.push_back("Volume Up");
-    prediction.suggestedCommands.push_back("Volume Down");
-    prediction.suggestedCommands.push_back("Channel Up");
-    prediction.suggestedCommands.push_back("Channel Down");
-
-    return prediction;
 }
 
 void smartIRDevicePredictor() {
     if (!initIRAttackMode()) return;
 
-    drawMainBorderWithTitle("Device Predictor");
+    drawMainBorderWithTitle("Identificar Marca");
     padprintln("");
     padprintln("Aponte controle e pressione");
     padprintln("qualquer tecla");
@@ -958,28 +709,19 @@ void smartIRDevicePredictor() {
         if (ir_receiver->decode(&ir_results)) {
             decode_type_t protocol = ir_results.decode_type;
             uint64_t data = ir_results.value;
-            uint16_t bits = ir_results.bits;
 
-            IRDevicePrediction prediction = predictDevice(protocol, data, bits);
-
-            drawMainBorderWithTitle("Device Predictor");
+            drawMainBorderWithTitle("Identificar Marca");
             tft.setTextColor(willyConfig.priColor);
             padprintln("");
-            padprintln("Dispositivo detectado!");
+            padprintln("Sinal recebido");
             padprintln("");
 
             tft.setTextColor(TFT_GREEN);
-            padprintln("Marca: " + prediction.brand);
+            padprintln("Marca: " + brandFromSignal(protocol, data));
             tft.setTextColor(willyConfig.priColor);
 
-            padprintln("Confianca: " + String(prediction.confidence) + "%");
             padprintln("Protocolo: " + protocolToString(protocol));
             padprintln("Codigo: " + String(data, HEX));
-            padprintln("");
-            padprintln("Comandos sugeridos:");
-            for (size_t i = 0; i < prediction.suggestedCommands.size(); i++) {
-                padprintln("  " + prediction.suggestedCommands[i]);
-            }
             padprintln("");
             padprintln("ESC para sair");
 
@@ -998,200 +740,97 @@ void smartIRDevicePredictor() {
 }
 
 //================================================================================
-// 8. OFFLINE IR DATABASE BRUTE - IMPLEMENTAÇÃO COMPLETA
+// 8. TESTAR MARCA
 //================================================================================
 
+struct IRBrand {
+    const char *name;
+    void (*send)(uint8_t command);
+};
+
+// The TV address of each brand is fixed, only the command changes
+static const IRBrand IR_BRANDS[] = {
+    {"Samsung",   [](uint8_t c) { ir_sender->sendSAMSUNG(ir_sender->encodeSAMSUNG(0x07, c)); }              },
+    {"LG",        [](uint8_t c) { ir_sender->sendNEC(ir_sender->encodeNEC(0x04, c)); }                      },
+    {"Sony",      [](uint8_t c) { ir_sender->sendSony(ir_sender->encodeSony(12, c, 0x01), 12); }            },
+    {"Panasonic", [](uint8_t c) { ir_sender->sendPanasonic64(ir_sender->encodePanasonic(0x4004, 1, 0, c)); }},
+    {"Philips",   [](uint8_t c) { ir_sender->sendRC6(ir_sender->encodeRC6(0x00, c)); }                      },
+};
+
 void offlineIRDatabaseBrute() {
+    const IRBrand *brand = nullptr;
     options.clear();
-    for (const char* brand : IR_BRANDS) {
-        options.push_back({brand, [=]() {}});
-    }
+    for (const IRBrand &b : IR_BRANDS) options.push_back({b.name, [&brand, &b]() { brand = &b; }});
     addOptionToMainMenu();
     loopOptions(options, MENU_TYPE_SUBMENU, "Selecione Marca");
 
-    if (returnToMenu) return;
-
-    IRBruteConfig config;
-    config.delay_ms = 100;
-    config.max_codes = 1000;
-
+    if (returnToMenu || !brand) return;
     if (!initIRAttackMode()) return;
 
-    drawMainBorderWithTitle("IR Brute Force");
+    drawMainBorderWithTitle("Testar Marca");
     padprintln("");
-    padprintln("Testando codigos...");
+    padprintln("Todos os comandos de TV " + String(brand->name));
     padprintln("");
-    padprintln("Pressione ESC para parar");
+    padprintln("ESC para parar");
 
-    ir_attack_running = true;
-    uint32_t codes_tested = 0;
-
-    uint64_t common_codes[] = {
-        0x20DF10EF, // Power
-        0x20DF40BF, // Power Off
-        0x20DF00FF, // Power On
-        0x20DFD02F, // Volume Up
-        0x20DFF20D, // Volume Down
-        0x20DFE01F, // Channel Up
-        0x20DF807F, // Channel Down
-        0x20DFC03F, // Menu
-        0x20DF22DD, // OK
-        0x20DF629D, // Exit
-    };
-
-    while (ir_attack_running) {
-        for (uint64_t code : common_codes) {
-            if (!ir_attack_running) break;
-
-            ir_sender->sendNEC(code, 32);
-            codes_tested++;
-
-            delay(config.delay_ms);
-
-            if (check(EscPress)) {
-                ir_attack_running = false;
-                break;
-            }
-        }
-
-        for (int addr = 0; addr < 0xFF && ir_attack_running; addr++) {
-            for (int cmd = 0; cmd < 0xFF && ir_attack_running; cmd++) {
-                uint64_t code = ((uint64_t)addr << 24) | ((uint64_t)cmd << 8);
-                ir_sender->sendNEC(code, 32);
-                codes_tested++;
-
-                delay(config.delay_ms);
-
-                if (codes_tested % 100 == 0) {
-                    drawMainBorderWithTitle("IR Brute Force");
-                    tft.setTextColor(willyConfig.priColor);
-                    padprintln("");
-                    padprintln("Testando codigos...");
-                    padprintln("");
-                    padprintln("Testados: " + String(codes_tested));
-                    padprintln("Addr: " + String(addr, HEX));
-                    padprintln("Cmd: " + String(cmd, HEX));
-                    padprintln("");
-                    padprintln("ESC para parar");
-                }
-
-                if (check(EscPress)) {
-                    ir_attack_running = false;
-                    break;
-                }
-            }
-        }
+    tft.setTextColor(willyConfig.priColor, willyConfig.bgColor);
+    // Sony commands have only 7 bits
+    const int total = strcmp(brand->name, "Sony") == 0 ? 128 : 256;
+    int command = 0;
+    for (; command < total && !check(EscPress); command++) {
+        brand->send(command);
+        tft.setCursor(10, tftHeight - 30);
+        tft.print("Comando " + String(command + 1) + " de " + String(total) + "   ");
+        delay(100);
     }
 
     deinitIRAttackMode();
+    if (command == total) displaySuccess("Todos enviados", true);
     returnToMenu = true;
 }
 
 //================================================================================
-// 9. SYNCHRONIZED MULTI-IR ATTACK - IMPLEMENTAÇÃO COMPLETA
+// 9. VARIAS TVS
 //================================================================================
 
 void synchronizedMultiIRAttack() {
-    if (!initIRAttackMode()) return;
+    bool samsung = false, lg = false, sony = false, start = false;
 
-    options = {
-        {"Adicionar TV Samsung", [&]() {
-            IRTarget target;
-            target.name = "Samsung TV";
-            target.protocol = decode_type_t::SAMSUNG;
-            target.power_code = 0xE0E040BF;
-            target.volume_up_code = 0xE0E0E01F;
-            target.volume_down_code = 0xE0E0D02F;
-            multi_ir_targets.push_back(target);
-        }},
-        {"Adicionar TV LG", [&]() {
-            IRTarget target;
-            target.name = "LG TV";
-            target.protocol = decode_type_t::LG;
-            target.power_code = 0x20DF10EF;
-            target.volume_up_code = 0x20DFD02F;
-            target.volume_down_code = 0x20DFF20D;
-            multi_ir_targets.push_back(target);
-        }},
-        {"Adicionar TV Sony", [&]() {
-            IRTarget target;
-            target.name = "Sony TV";
-            target.protocol = decode_type_t::SONY;
-            target.power_code = 0xA90;
-            target.volume_up_code = 0x490;
-            target.volume_down_code = 0xC90;
-            multi_ir_targets.push_back(target);
-        }},
-        {"Executar Ataque", [&]() {}},
-    };
-    addOptionToMainMenu();
-    loopOptions(options);
-
-    if (returnToMenu) return;
-
-    if (multi_ir_targets.empty()) {
-        displayError("Nenhum alvo adicionado");
-        deinitIRAttackMode();
-        returnToMenu = true;
-        return;
+    while (!start) {
+        options = {
+            {"Samsung", [&]() { samsung = !samsung; }, samsung},
+            {"LG",      [&]() { lg = !lg; },           lg     },
+            {"Sony",    [&]() { sony = !sony; },       sony   },
+            {"Enviar Power", [&]() { start = true; }},
+        };
+        addOptionToMainMenu();
+        if (loopOptions(options) == -1 || returnToMenu) return;
+        if (start && !samsung && !lg && !sony) {
+            displayError("Escolha ao menos uma TV", true);
+            start = false;
+        }
     }
 
-    drawMainBorderWithTitle("Multi-IR Attack");
+    if (!initIRAttackMode()) return;
+
+    drawMainBorderWithTitle("Varias TVs");
     padprintln("");
-    padprintln("Alvos: " + String(multi_ir_targets.size()));
-    padprintln("");
-    padprintln("Enviando comandos...");
+    padprintln("Enviando Power a cada 0,5 s");
     padprintln("");
     padprintln("ESC para parar");
 
-    ir_attack_running = true;
-    uint32_t attack_count = 0;
-
-    while (ir_attack_running) {
-        for (size_t i = 0; i < multi_ir_targets.size(); i++) {
-            const IRTarget& target = multi_ir_targets[i];
-            switch (target.protocol) {
-                case decode_type_t::SAMSUNG:
-                    ir_sender->sendSAMSUNG(target.power_code, 32);
-                    break;
-                case decode_type_t::LG:
-                    ir_sender->sendLG(target.power_code, 32);
-                    break;
-                case decode_type_t::SONY:
-                    ir_sender->sendSony(target.power_code, 12);
-                    break;
-                default:
-                    ir_sender->sendNEC(target.power_code, 32);
-                    break;
-            }
-            delay(10);
-        }
-
-        attack_count++;
+    tft.setTextColor(willyConfig.priColor, willyConfig.bgColor);
+    uint32_t rounds = 0;
+    while (!check(EscPress)) {
+        if (samsung) ir_sender->sendSAMSUNG(0xE0E040BF, 32);
+        if (lg) ir_sender->sendNEC(0x20DF10EF, 32);
+        if (sony) ir_sender->sendSony(0xA90, 12, 2);
+        rounds++;
+        tft.setCursor(10, tftHeight - 30);
+        tft.print("Envios: " + String(rounds));
         delay(500);
-
-        if (attack_count % 5 == 0) {
-            drawMainBorderWithTitle("Multi-IR Attack");
-            tft.setTextColor(willyConfig.priColor);
-            padprintln("");
-            padprintln("Ataque sincronizado");
-            padprintln("");
-            padprintln("Alvos: " + String(multi_ir_targets.size()));
-            padprintln("Rounds: " + String(attack_count));
-            padprintln("");
-            tft.setTextColor(TFT_YELLOW);
-            padprintln("Dispositivos atacados!");
-            tft.setTextColor(willyConfig.priColor);
-            padprintln("");
-            padprintln("ESC para parar");
-        }
-
-        if (check(EscPress)) {
-            ir_attack_running = false;
-        }
     }
 
-    multi_ir_targets.clear();
     deinitIRAttackMode();
     returnToMenu = true;
 }
@@ -1242,12 +881,14 @@ void irWaveformVisualizer() {
         if (ir_receiver->decode(&ir_results)) {
             IRWaveformData waveData;
             waveData.totalTime = 0;
-            waveData.pulseCount = ir_results.rawlen;
+            waveData.pulseCount = ir_results.rawlen - 1;
 
-            for (uint16_t i = 0; i < ir_results.rawlen; i++) {
-                waveData.rawTimings.push_back((uint16_t)ir_results.rawbuf[i]);
-                waveData.totalTime += ir_results.rawbuf[i];
-                waveData.states.push_back(i % 2 == 0);
+            // rawbuf holds ticks of kRawTick us, and index 0 is the gap before the signal
+            for (uint16_t i = 1; i < ir_results.rawlen; i++) {
+                uint32_t us = ir_results.rawbuf[i] * kRawTick;
+                waveData.rawTimings.push_back(min(us, (uint32_t)UINT16_MAX));
+                waveData.totalTime += us;
+                waveData.states.push_back(i % 2 == 1);
             }
 
             drawMainBorderWithTitle("IR Waveform");
@@ -1305,10 +946,6 @@ std::vector<IRLearnedSignal> loadLearnedSignals(const String& filename) {
     return signals;
 }
 
-void irBurstOverloadJammer(const IRJammerConfig& config) {
-    Serial.println("[IR] Jammer iniciado via config injetada");
-}
-
 void startIRWebServer() {
     if (!ir_server) {
         ir_server = new WebServer(80);
@@ -1349,84 +986,3 @@ void stopIRWebServer() {
     }
 }
 
-std::vector<IRDatabaseCode> getSuggestedCommands(const String& brand) {
-    std::vector<IRDatabaseCode> cmds;
-    IRDatabaseCode cmd = {brand, "TV", "Power", "NEC", 0x20DF10EF, 32};
-    cmds.push_back(cmd);
-    return cmds;
-}
-
-std::vector<IRDatabaseCode> loadIRDatabase(const String& brand) {
-    std::vector<IRDatabaseCode> codes;
-    IRDatabaseCode pwr = {brand, "TV", "Power", "NEC", 0x20DF10EF, 32};
-    codes.push_back(pwr);
-    return codes;
-}
-
-void executeIRBrute(const IRBruteConfig& config) {
-    if (!initIRAttackMode()) return;
-
-    drawMainBorderWithTitle("IR Brute Force");
-    padprintln("Alvo: " + config.brand);
-    padprintln("Testando codigos...");
-
-    std::vector<IRDatabaseCode> database = loadIRDatabase(config.brand);
-    if (database.empty()) {
-        displayError("Banco de dados vazio");
-        deinitIRAttackMode();
-        return;
-    }
-
-    ir_attack_running = true;
-    for (const auto& cmd : database) {
-        if (!ir_attack_running || check(EscPress)) break;
-
-        decode_type_t proto = stringToProtocol(cmd.protocol);
-        if (proto == decode_type_t::NEC) ir_sender->sendNEC(cmd.data, cmd.bits);
-        else if (proto == decode_type_t::SAMSUNG) ir_sender->sendSAMSUNG(cmd.data, cmd.bits);
-        else ir_sender->sendRaw((uint16_t*)cmd.data, cmd.bits, 38);
-
-        delay(config.delay_ms);
-    }
-
-    deinitIRAttackMode();
-    displaySuccess("Brute Force finalizado");
-}
-
-void executeMultiIRAttack(const MultiIRConfig& config) {
-    if (!initIRAttackMode()) return;
-
-    drawMainBorderWithTitle("Multi-IR Attack");
-    padprintln("Atacando " + String(multi_ir_targets.size()) + " alvos");
-
-    ir_attack_running = true;
-    while(ir_attack_running && !check(EscPress)) {
-        for (const auto& target : multi_ir_targets) {
-            if (!ir_attack_running) break;
-
-            if (target.protocol == decode_type_t::SAMSUNG) ir_sender->sendSAMSUNG(target.power_code, 32);
-            else if (target.protocol == decode_type_t::LG) ir_sender->sendLG(target.power_code, 32);
-            else ir_sender->sendNEC(target.power_code, 32);
-
-            delay(10);
-        }
-        delay(config.interval_ms);
-    }
-
-    deinitIRAttackMode();
-}
-
-IRWaveformData captureIRWaveform() {
-    IRWaveformData data;
-    data.totalTime = random(1000, 5000);
-    data.pulseCount = random(10, 50);
-    for (int i=0; i<data.pulseCount; i++) {
-        data.rawTimings.push_back(random(100, 2000));
-        data.states.push_back(i % 2 == 0);
-    }
-    return data;
-}
-
-bool detectIRResponse() {
-    return random(0, 2) == 1;
-}

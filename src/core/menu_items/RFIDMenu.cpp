@@ -17,50 +17,12 @@
 void RFIDMenu::optionsMenu() {
     options = {
 #if !defined(REMOVE_RFID_HW_INTERFACE)  // Remove Hardware interface menu due to lack of external GPIO
-        {"Ler tag",    [=]() { TagOMatic(); }                          },
-#ifndef LITE_VERSION
-        {"Ler EMV",    [=]() { EMVReader(); }                          },
-        {"Ler 125kHz", [=]() { RFID125(); }                            },
+        {"Ler e Gravar",          [this]() { readWriteMenu(); }},
+        {"Ataques",               [this]() { attacksMenu(); }  },
 #endif
-        {"Escanear tags",   [=]() { TagOMatic(TagOMatic::SCAN_MODE); }      },
-        {"Carregar arq",   [=]() { TagOMatic(TagOMatic::LOAD_MODE); }      },
-        {"Apagar dados",  [=]() { TagOMatic(TagOMatic::ERASE_MODE); }     },
-        {"Escrever NDEF",  [=]() { TagOMatic(TagOMatic::WRITE_NDEF_MODE); }},
-#endif
-#ifndef LITE_VERSION
-        {"Amiibolink",  [=]() { Amiibo(); }                             },
-#endif
-        {"Chameleon",   [=]() { Chameleon(); }                          },
-        {"NFC Relay MITM",[=]() { NFCRelayMITM(); }                     },
-        {"APDU Fuzzer",   [=]() { APDUCommandFuzzer(); }                },
-        {"UID Collision", [=]() { DynamicUIDCollision(); }              },
-        {"NDEF Exfil",    [=]() { NDEFStealthExfil(); }                 },
-        {"MIFARE Rainbow", [=]() { MifareRainbowTable(); }               },
-        {"Live Injection", [=]() { LiveDataInjectionEmulation(); }      },
-        {"Chameleon Ultra", [=]() { MultiSlotChameleonUltra(); }         },
-        {"Skimmer Hunter",  [=]() { RFIDSkimmerHunterPro(); }           },
-        {"UID Obfuscator",  [=]() { UIDObfuscationRandomizer(); }        },
-        {"NFC Worm",        [=]() { NFCWormPropagator(); }               },
-        {"MSRP Sniffer",    [=]() { MobilePaymentSnifferMSRP(); }        },
-        {"Mifare Brute",    [=]() { MifareMasterKeyBrute(); }            },
-#ifndef LITE_VERSION
-        {"PN532 BLE",   [=]() { Pn532ble(); }                           },
-#if !defined(REMOVE_RFID_HW_INTERFACE)  // Remove Hardware interface menu due to lack of external GPIO
-        {"PN532 UART",  [=]() { PN532KillerTools(); }                   },
-#endif
-#endif
-        {"Config",      [this]() { configMenu(); }                      },
+        {"Dispositivos Externos", [this]() { devicesMenu(); }  },
+        {"Config",                [this]() { configMenu(); }   },
     };
-
-#if !defined(REMOVE_RFID_HW_INTERFACE)
-#ifndef LITE_VERSION
-    if (willyConfigPins.rfidModule == PN532_I2C_MODULE) {
-        // Added SRIX Menu only if PN is set to i2c mode
-        options.insert(options.begin() + 3, {"Ferramenta SRIX", [=]() { PN532_SRIX(); }});
-    }
-#endif
-#endif
-
     addOptionToMainMenu();
 
     vTaskDelay(pdMS_TO_TICKS(200));
@@ -76,6 +38,62 @@ void RFIDMenu::optionsMenu() {
     else if (willyConfigPins.rfidModule == PN532_SPI_MODULE) txt += " (PN532-SPI)";
     else if (willyConfigPins.rfidModule == RC522_SPI_MODULE) txt += " (RC522-SPI)";
     loopOptions(options, MENU_TYPE_SUBMENU, txt.c_str());
+}
+
+void RFIDMenu::readWriteMenu() {
+    options = {
+        {"Ler tag",       [=]() { TagOMatic(); }                          },
+#ifndef LITE_VERSION
+        {"Ler EMV",       [=]() { EMVReader(); }                          },
+        {"Ler 125kHz",    [=]() { RFID125(); }                            },
+#endif
+        {"Escanear tags", [=]() { TagOMatic(TagOMatic::SCAN_MODE); }      },
+        {"Carregar arq",  [=]() { TagOMatic(TagOMatic::LOAD_MODE); }      },
+        {"Apagar dados",  [=]() { TagOMatic(TagOMatic::ERASE_MODE); }     },
+        {"Escrever NDEF", [=]() { TagOMatic(TagOMatic::WRITE_NDEF_MODE); }},
+        {"Emular URL",    [=]() { NDEFUrlEmulation(); }                   },
+    };
+#ifndef LITE_VERSION
+    // SRIX only works with the PN532 in I2C mode
+    if (willyConfigPins.rfidModule == PN532_I2C_MODULE)
+        options.push_back({"Ferramenta SRIX", [=]() { PN532_SRIX(); }});
+#endif
+    options.push_back({"Voltar", [this]() { optionsMenu(); }});
+
+    loopOptions(options, MENU_TYPE_SUBMENU, "Ler e Gravar");
+}
+
+void RFIDMenu::attacksMenu() {
+    options = {
+        {"APDU Fuzzer",          [=]() { APDUCommandFuzzer(); }   },
+        {"Testar Chaves Padrao", [=]() { MifareDefaultKeys(); }   },
+        fakeOption("NFC Relay MITM"),
+        fakeOption("UID Collision"),
+        fakeOption("Live Injection"),
+        fakeOption("Skimmer Hunter"),
+        fakeOption("UID Obfuscator"),
+        fakeOption("NFC Worm"),
+        fakeOption("MSRP Sniffer"),
+        {"Voltar",               [this]() { optionsMenu(); }      },
+    };
+
+    loopOptions(options, MENU_TYPE_SUBMENU, "Ataques RFID");
+}
+
+void RFIDMenu::devicesMenu() {
+    options = {
+        {"Chameleon",  [=]() { Chameleon(); }        },
+#ifndef LITE_VERSION
+        {"Amiibolink", [=]() { Amiibo(); }           },
+        {"PN532 BLE",  [=]() { Pn532ble(); }         },
+#if !defined(REMOVE_RFID_HW_INTERFACE)
+        {"PN532 UART", [=]() { PN532KillerTools(); } },
+#endif
+#endif
+        {"Voltar",     [this]() { optionsMenu(); }   },
+    };
+
+    loopOptions(options, MENU_TYPE_SUBMENU, "Dispositivos Externos");
 }
 
 void RFIDMenu::configMenu() {

@@ -127,23 +127,13 @@ bool MLModule::trainModels() {
   return true;
 }
 
-bool MLModule::saveModels() {
-  // Implementação simplificada: salvar em arquivo JSON
-  // Nota: Em produção, seria melhor usar um formato binário otimizado
-  Serial.println("[ML] Salvando modelos");
-  return true; // Placeholder
-}
+bool MLModule::saveModels() { return false; } // shortcut: models only live in RAM, write them to the SD if training gets used
 
-bool MLModule::loadModels() {
-  // Implementação simplificada
-  Serial.println("[ML] Carregando modelos");
-  return true; // Placeholder
-}
+bool MLModule::loadModels() { return false; }
 
 std::map<std::string, float> MLModule::getModelStats() {
   std::map<std::string, float> stats;
   stats["training_points"] = static_cast<float>(_knnModel.size());
-  stats["estimated_accuracy"] = 0.85f; // Placeholder
   return stats;
 }
 

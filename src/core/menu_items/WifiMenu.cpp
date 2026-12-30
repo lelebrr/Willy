@@ -24,20 +24,6 @@
 #include "modules/wifi/wifi_recover.h"
 #endif
 
-// #include "modules/reverseShell/reverseShell.h"
-//  Developed by Fourier (github.com/9dl)
-//  Use WillyC2 to interact with the reverse shell server
-//  WillyC2: https://github.com/9dl/Willy-C2
-//  To use WillyC2:
-//  1. Start Reverse Shell Mode in Willy
-//  2. Start WillyC2 and wait.
-//  3. Visit 192.168.4.1 in your browser to access the web interface for shell
-//  executing.
-
-// 32bit:
-// https://github.com/9dl/Willy-C2/releases/download/v1.0/WillyC2_windows_386.exe
-// 64bit:
-// https://github.com/9dl/Willy-C2/releases/download/v1.0/WillyC2_windows_amd64.exe
 #include "modules/wifi/tcp_utils.h"
 
 // global toggle - controls whether scanNetworks includes hidden SSIDs
@@ -85,51 +71,11 @@ void WifiMenu::optionsMenu() {
       }
     }));
   }
-  options.push_back(Option("Ataques WiFi", [=]() {
-    if (WiFi.getMode() == WIFI_AP || WiFi.getMode() == WIFI_AP_STA) {
-      if (displayMessage(
-              "Atacar em modo AP pode\ndesconectar clientes.\nContinuar?",
-              "Não", nullptr, "Sim", TFT_YELLOW) != 2)
-        return;
-    }
-    wifi_atk_menu();
-  }));
-  options.push_back(Option("Ataques Avancados", [=]() {
-    if (WiFi.getMode() == WIFI_AP || WiFi.getMode() == WIFI_AP_STA) {
-      if (displayMessage(
-              "Atacar em modo AP pode\ndesconectar clientes.\nContinuar?",
-              "Não", nullptr, "Sim", TFT_YELLOW) != 2)
-        return;
-    }
-    advancedAtksMenu();
-  }));
-  options.push_back(Option("WPS Attacks", [=]() {
-    if (WiFi.getMode() == WIFI_AP || WiFi.getMode() == WIFI_AP_STA) {
-      if (displayMessage(
-              "Atacar em modo AP pode\ndesconectar clientes.\nContinuar?",
-              "Não", nullptr, "Sim", TFT_YELLOW) != 2)
-        return;
-    }
-    wpsAttacksMenu();
-  }));
-  options.push_back(Option("WiFi Sniffers", [=]() {
-    if (WiFi.getMode() != WIFI_OFF) {
-      if (displayMessage("Sniffer ira resetar a\nconexao atual.\nContinuar?",
-                         "Não", nullptr, "Sim", TFT_YELLOW) != 2)
-        return;
-    }
-    wifiSniffersMenu();
-  }));
-  options.push_back(Option("WiFi Attacks", [=]() {
-    if (WiFi.getMode() == WIFI_AP || WiFi.getMode() == WIFI_AP_STA) {
-      if (displayMessage(
-              "Atacar em modo AP pode\ndesconectar clientes.\nContinuar?",
-              "Não", nullptr, "Sim", TFT_YELLOW) != 2)
-        return;
-    }
-    wifiAttacksMenu();
-  }));
-
+#ifndef LITE_VERSION
+  options.push_back({"Escanear e Analisar", [this]() { scanMenu(); }});
+#endif
+  options.push_back({"Capturar", [this]() { captureMenu(); }});
+  options.push_back({"Ataques", [this]() { attacksMenu(); }});
   options.push_back({"Evil Portal", [=]() {
                        if (isWebUIActive || server) {
                          stopWebUi();
@@ -137,42 +83,10 @@ void WifiMenu::optionsMenu() {
                        }
                        EvilPortal();
                      }});
-  // options.push_back({"ReverseShell", [=]()       { ReverseShell(); }});
 #ifndef LITE_VERSION
-  options.push_back(Option("Ouvir TCP", [=]() { listenTcpPort(0); }));
-  options.push_back(Option("Cliente TCP", clientTCP));
-  options.push_back(Option("TelNET", telnet_setup));
-  options.push_back(Option("SSH", lambdaHelper(ssh_setup, String(""))));
-  options.push_back(
-      {"Farejadores", [this]() {
-         std::vector<Option> snifferOptions;
-         snifferOptions.push_back({"Sniffer Bruto", sniffer_setup});
-         snifferOptions.push_back({"Sniffer Probe Request", karma_setup});
-         snifferOptions.push_back({"Voltar", [this]() { optionsMenu(); }});
-
-         loopOptions(snifferOptions, MENU_TYPE_SUBMENU, "Farejadores");
-       }});
-  options.push_back({"Escanear Hosts", [=]() {
-                       bool doScan = true;
-                       if (!wifiConnected)
-                         doScan = wifiConnectMenu();
-
-                       if (doScan) {
-                         esp_netif_t *esp_netinterface =
-                             esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
-                         if (esp_netinterface == nullptr) {
-                           Serial.println("Failed to get netif handle");
-                           return;
-                         }
-                         ARPScanner{esp_netinterface};
-                       }
-                     }});
-  options.push_back({"Wireguard", wg_setup});
-  options.push_back({"Responder", responder});
+  options.push_back({"Ferramentas de Rede", [this]() { networkMenu(); }});
   options.push_back({"Willygotchi", willygotchi_start});
   options.push_back({"Recuperar Senha", wifi_recover_menu});
-  options.push_back({"WiFi Heatmap", wifiHeatmap});
-  options.push_back({"Traffic Fingerprint", encryptedTrafficFingerprint});
 #endif
 
   options.push_back({"Config", [this]() { configMenu(); }});
@@ -183,6 +97,82 @@ void WifiMenu::optionsMenu() {
 
   options.clear();
 }
+
+#ifndef LITE_VERSION
+void WifiMenu::scanMenu() {
+  options = {
+      {"WiFi Heatmap", wifiHeatmap},
+      {"Mapa de Canais", visualWifiHeatmap},
+      {"Trafego por Tempo", encryptedTrafficFingerprint},
+      {"Voltar", [this]() { optionsMenu(); }},
+  };
+  loopOptions(options, MENU_TYPE_SUBMENU, "Escanear e Analisar");
+}
+#endif
+
+void WifiMenu::captureMenu() {
+  options = {
+      {"WiFi Sniffers",
+       [=]() {
+         if (WiFi.getMode() != WIFI_OFF &&
+             displayMessage("Sniffer ira resetar a\nconexao atual.\nContinuar?",
+                            "Nao", nullptr, "Sim", TFT_YELLOW) != 2)
+           return;
+         wifiSniffersMenu();
+       }},
+#ifndef LITE_VERSION
+      {"Sniffer Bruto", sniffer_setup},
+      {"Sniffer Probe Request", karma_setup},
+#endif
+      {"Voltar", [this]() { optionsMenu(); }},
+  };
+  loopOptions(options, MENU_TYPE_SUBMENU, "Capturar");
+}
+
+void WifiMenu::attacksMenu() {
+  if ((WiFi.getMode() == WIFI_AP || WiFi.getMode() == WIFI_AP_STA) &&
+      displayMessage("Atacar em modo AP pode\ndesconectar clientes.\nContinuar?",
+                     "Nao", nullptr, "Sim", TFT_YELLOW) != 2)
+    return;
+
+  options = {
+      {"Ataques WiFi", wifi_atk_menu},
+      {"Ataques Avancados", advancedAtksMenu},
+      {"Ataques WPS", wpsAttacksMenu},
+      {"Outros Ataques", wifiAttacksMenu},
+      {"Voltar", [this]() { optionsMenu(); }},
+  };
+  loopOptions(options, MENU_TYPE_SUBMENU, "Ataques WiFi");
+}
+
+#ifndef LITE_VERSION
+void WifiMenu::networkMenu() {
+  options = {
+      {"Escanear Hosts",
+       [=]() {
+         if (!wifiConnected && !wifiConnectMenu())
+           return;
+         esp_netif_t *esp_netinterface =
+             esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+         if (esp_netinterface == nullptr) {
+           Serial.println("Failed to get netif handle");
+           return;
+         }
+         ARPScanner{esp_netinterface};
+       }},
+      {"Ouvir TCP", [=]() { listenTcpPort(0); }},
+      {"Cliente TCP", clientTCP},
+      {"Ouvir UDP", listenUdpPort},
+      {"Cliente UDP", clientUDP},
+      {"TelNET", telnet_setup},
+      {"SSH", lambdaHelper(ssh_setup, String(""))},
+      {"Wireguard", wg_setup},
+      {"Responder", responder},
+      {"Voltar", [this]() { optionsMenu(); }},
+  };
+  loopOptions(options, MENU_TYPE_SUBMENU, "Ferramentas de Rede");
+}
+#endif
 
 void WifiMenu::configMenu() {
   std::vector<Option> wifiOptions;

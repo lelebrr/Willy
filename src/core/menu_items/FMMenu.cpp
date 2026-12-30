@@ -14,7 +14,7 @@ void FMMenu::optionsMenu() {
       "AVISO LEGAL\nTransmitir em FM sem\nlicenca pode ser ilegal.\nContinuar?",
       "Voltar", nullptr, "Continuar", TFT_YELLOW);
 
-  if (choice != 1)
+  if (choice != 2)
     return;
 
   options = {

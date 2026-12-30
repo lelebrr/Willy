@@ -3,17 +3,8 @@
 
 #include <Arduino.h>
 
-void NFCRelayMITM();
 void APDUCommandFuzzer();
-void DynamicUIDCollision();
-void NDEFStealthExfil();
-void MifareRainbowTable();
-void LiveDataInjectionEmulation();
-void MultiSlotChameleonUltra();
-void RFIDSkimmerHunterPro();
-void UIDObfuscationRandomizer();
-void NFCWormPropagator();
-void MobilePaymentSnifferMSRP();
-void MifareMasterKeyBrute();
+void MifareDefaultKeys();
+void NDEFUrlEmulation();
 
 #endif

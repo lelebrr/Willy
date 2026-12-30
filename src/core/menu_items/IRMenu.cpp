@@ -21,7 +21,7 @@ void IRMenu::optionsMenu() {
         {"Ler IR",   [=]() { IrRead(); }       },
 #if !defined(LITE_VERSION)
         {"Jammer IR", startIrJammer             }, // Simple frequency-adjustable jammer
-        {"Ataques Avancados", advancedIRAtksMenu},
+        {"Ferramentas Avancadas", advancedIRAtksMenu},
 #endif
         {"Config",    [this]() { configMenu(); }},
     };

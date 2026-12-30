@@ -14,6 +14,10 @@ public:
 
 private:
     void configMenu(void);
+    void scanMenu(void);
+    void captureMenu(void);
+    void attacksMenu(void);
+    void networkMenu(void);
 };
 
 #endif

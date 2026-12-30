@@ -7,9 +7,7 @@
 void LoRaMenu::optionsMenu() {
     options = {
         {"Chat",             []() {
-            // displayMessage() always returns 0, so it can't be used to confirm
-            std::vector<Option> confirm = {{"Nao", []() {}}, {"Sim", []() { lorachat(); }}};
-            loopOptions(confirm, MENU_TYPE_SUBMENU, "TX pode exigir licenca. Continuar?");
+            if (displayMessage("TX pode exigir\nlicenca. Continuar?", "Nao", nullptr, "Sim", TFT_YELLOW) == 2) lorachat();
         }      },
         {"Mudar usuario",  []() { changeusername(); }},
         {"Mudar Frequencia", []() { chfreq(); }        },

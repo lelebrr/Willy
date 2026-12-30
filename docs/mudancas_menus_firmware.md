@@ -1,0 +1,189 @@
+# Willy: menus, funções reais e mudanças do firmware
+
+Atualizado em 30/12/2026. Este documento descreve como os menus estão agora, o que
+passou a funcionar de verdade, o que é falso e o que ficou de fora.
+
+> Nada daqui foi testado no aparelho ainda. O que foi conferido foi o código e a
+> compilação. A lista do que testar primeiro está no fim.
+
+## 1. Itens marcados com "[falso]"
+
+Um item que começa com `[falso]` aparece em marrom, não executa nada e só mostra o
+aviso de que não tem função real. O código que existia por trás dele foi apagado.
+
+| Menu | Itens |
+|---|---|
+| BadUSB > Atks Avancados | Combo Worm, Delayed Payload, Cred Harvester, LED Exfil, Multi-OS Switcher, HID Timing Atk, Ransomware Sim, Persistent Backdoor |
+| RFID > Ataques | NFC Relay MITM, UID Collision, Live Injection, Skimmer Hunter, UID Obfuscator, NFC Worm, MSRP Sniffer |
+| NRF24 > Ataques | Replay Attack, Impersonation MITM |
+| RF > Ataques | TPMS Spoof |
+| Bluetooth > Ataques Avancados | Mesh Worm |
+
+Por que não viraram reais: são ferramentas de ataque que estavam pela metade
+(autopropagação, roubo de senha, persistência, interceptação de pagamento, clonagem ao
+vivo). Terminá-las criaria capacidade de ataque nova, e essa foi a linha que não
+cruzamos. O Cred Harvester era um caso à parte: o script dele capturava de verdade a
+senha digitada no computador e a gravava em arquivo. Esse script foi removido.
+
+Para criar outro item assim no código, use `fakeOption("Nome")`, de `core/display.h`.
+
+## 2. Como os menus estão organizados
+
+| Menu | Grupos |
+|---|---|
+| WiFi | Conectar, AP, Info AP; Escanear e Analisar; Capturar; Ataques; Evil Portal; Ferramentas de Rede; Willygotchi; Recuperar Senha; Config |
+| Bluetooth | Escanear; GATT Explorer; Detectores; Teclado e Controle; Spam; Ataques Avancados; iBeacon; Ninebot; Config |
+| RF | Ler, Copiar e Enviar; Espectro; Ataques; Config |
+| RFID | Ler e Gravar; Ataques; Dispositivos Externos; Config |
+| Infravermelho | TV-B-Gone; IR Custom; Ler IR; Jammer IR; Ferramentas Avancadas; Config |
+| NRF24 | Informacao; Espectro; Contar Pacotes; Medidor de Sinal; Jammers; Ataques |
+| BadUSB | Menu novo na tela principal, com a configuração junto. Antes ficava dentro de Outros |
+| Outros | Códigos QR, Orca, Microfone (se houver) e iButton |
+
+### Entraram no menu
+
+- **Ouvir UDP e Cliente UDP**, em WiFi > Ferramentas de Rede.
+- **Clicker BLE**, em Bluetooth > Teclado e Controle.
+- **Trocar Slot Ativo**, dentro do Chameleon.
+
+### Saíram do menu
+
+- **Os três jammers de RF** (Intermitente, Contínuo e Hopper), com o código deles.
+- **IR Jammer** dos avançados, que repetia o Jammer IR do menu principal.
+- **Cyber Menu (Exp)**. Ele nunca chegava a aparecer. Também não dava para apenas
+  ligá-lo: nada no firmware lê os botões dele, então a tela ficaria presa.
+- **Config Áudio**, nas placas sem alto-falante, onde a tela abria vazia.
+- **Traffic Fingerprint** repetido. Ficou um só, com o nome "Trafego por Tempo".
+
+## 3. O que foi consertado
+
+### Confirmações
+
+`displayMessage()` era um esboço que sempre devolvia 0. Por isso Reset de Fábrica e
+Desligar nunca aconteciam, e os menus que pediam "Continuar?" nunca continuavam. Agora
+os botões funcionam: a função devolve **0 para o da esquerda, 1 para o do meio e 2 para
+o da direita**. Esc equivale ao primeiro botão, que é sempre o "Nao".
+
+Consequência importante: **o Reset de Fábrica agora acontece de verdade.** As configurações
+voltam ao padrão, e a versão anterior fica guardada em um arquivo com `bak.` no nome.
+
+### Imagens
+
+JPG, GIF, BMP e PNG voltaram a ser desenhados. O código original estava no histórico do
+git e tinha sido trocado por funções vazias. Isso vale para "Ver Imagem" nos arquivos,
+para a imagem de início, para os temas e para os scripts JS. O PNG gera uma cópia pronta
+em uma pasta `tmp` ao lado do arquivo, para abrir mais rápido na próxima vez.
+
+### Infravermelho
+
+| Antes | Agora |
+|---|---|
+| Stealth Blaster enviava sempre o mesmo código | **Repetir Comando** envia o comando escolhido ou um código NEC digitado |
+| DB Brute Force ignorava a marca | **Testar Marca** envia todos os comandos de TV da marca: Samsung, LG, Sony, Panasonic ou Philips |
+| Multi-IR só aceitava uma TV | **Varias TVs** deixa marcar várias e envia Power para todas |
+| Device Predictor mostrava uma "confiança" inventada | **Identificar Marca** mostra só o que o protocolo do sinal permite saber |
+| Waveform mostrava o tempo pela metade | O tempo agora está em microssegundos reais |
+
+### RFID
+
+- **Emular URL**: o PN532 se comporta como uma tag NFC com a URL que você digitar.
+  Substitui o NDEF Exfil, que não respondia ao celular.
+- **Testar Chaves Padrao** junta MIFARE Rainbow e Mifare Brute, que faziam o mesmo. Testa
+  nove chaves de fábrica no setor 1, chave A.
+- As ferramentas usam o módulo escolhido na configuração e avisam quando o PN532 não
+  responde. Antes, seguiam em frente como se ele estivesse lá.
+
+### WiFi
+
+- **Mapa de Canais** (antes Visual Heatmap): a posição era sorteada. Agora o eixo
+  horizontal é o canal e o vertical é a força do sinal.
+- **Trafego por Tempo**: o contador ficava sempre em zero. Agora conta os pacotes.
+- Channel Analyzer, Packet Counter, Detect Pwnagotchi e SAE Commit Capture usavam números
+  sorteados. Agora capturam o tráfego do ar.
+- ARP Scan usa o mesmo scanner do "Escanear Hosts".
+
+### NRF24 e RF
+
+- Fingerprint virou **Contar Pacotes** e Geo-Locator virou **Medidor de Sinal**, que é o
+  que eles fazem. O medidor indica apenas se o sinal está acima ou abaixo de -64 dBm.
+- O aviso "DEMO EDUCACIONAL" saiu das funções que transmitem de verdade e deu lugar a
+  "Transmissao RF real".
+- **Stealth Exfil do NRF24** envia o SSID, a senha do AP e o MAC deste aparelho pelo ar,
+  sem criptografia. Agora ele explica isso e pede confirmação.
+
+### Código sem uso removido
+
+Saíram a resposta e a forma de onda de infravermelho sorteadas e um ícone incompleto. O
+módulo de aprendizado de máquina dizia que salvava modelos e informava 85% de acerto fixo.
+Ele agora informa que não salva, e o número foi retirado.
+
+## 4. WiFi e Bluetooth: funções novas
+
+- **Captura de PMKID** no sniffer, gravada em `/WillyPCAP/pmkid/pmkid.hc22000`, no formato
+  22000 do hashcat, sem repetir o mesmo AP.
+- **GATT Explorer**: conecta a um aparelho BLE, lista serviços e características e lê os
+  valores.
+- **Mesh Worm e Disc Flood**: o tempo de busca estava na unidade errada (segundos no
+  lugar de milissegundos). O Mesh Worm depois virou `[falso]`.
+
+Comandos novos pela porta serial:
+
+| Comando | O que faz |
+|---|---|
+| `scan` | Lista as redes WiFi |
+| `deauth <bssid> <canal> [quantidade]` | Envia pacotes de deauth; o padrão é 100 |
+| `blescan` | Lista os aparelhos BLE |
+| `blespam [quantidade]` | Envia anúncios BLE; o padrão é 50 |
+
+## 5. Base do firmware
+
+- **Menus que não abriam**: `loopOptions()` também tinha virado esboço. A navegação foi
+  restaurada. Segurar para a esquerda sai do submenu.
+- **RadioLib 8.0.0** no LoRa e **RF24 1.6.2** no NRF24.
+- **LTO desligado**: não reduzia o tamanho e deixava a compilação mais lenta.
+- **Cartão SD**: o firmware procura o cartão ao ligar e usa o que encontrar. Sem cartão,
+  o aparelho liga normalmente.
+- **Logs no SD**: são gravados em blocos, no máximo a cada 3 segundos, porque o cartão
+  divide o barramento com a tela. Se o aparelho travar, perdem-se até uns 3 segundos.
+
+### Onde cada coisa é gravada
+
+| Com cartão SD | Sempre na memória interna |
+|---|---|
+| Capturas, logs e arquivos das ferramentas | Configurações e calibração do toque |
+
+Sem cartão, os arquivos também vão para a memória interna. As configurações ganham uma
+cópia no cartão quando ele está presente.
+
+## 6. O que ficou de fora
+
+- **Terminar os itens `[falso]`**, pelo motivo da seção 1.
+- **Reverse Shell**: o código existe, mas abre uma rede WiFi sem senha com controle remoto
+  de computador. Continua fora do menu.
+- **Handshake de 4 vias para o formato 22000 na própria placa**: o arquivo pcap é gravado e
+  a conversão é feita no computador.
+- **Jammers de NRF24 e de infravermelho**: continuam no menu, porque o pedido citou só os
+  de RF. No Brasil, bloquear radiocomunicação de propósito pode ser crime, e isso
+  vale também para o NRF24.
+- **Refatoração de arquivos grandes**: adiada até os testes no aparelho.
+
+## 7. O que testar primeiro no aparelho
+
+1. Abrir cada menu da tela principal e voltar com Esc.
+2. Config > Energia > Desligar: "Nao" cancela e "Sim" desliga.
+3. Conferir se os itens `[falso]` aparecem em marrom e só mostram o aviso.
+4. Abrir um JPG, um PNG, um BMP e um GIF em Arquivos.
+5. RFID > Ler e Gravar > Emular URL, com um celular Android e um iPhone.
+6. Infravermelho > Ferramentas Avancadas > Testar Marca, com uma TV de cada marca.
+7. Deixar o Reset de Fábrica por último, porque ele zera as configurações.
+
+## 8. Para quem mexe no código
+
+- Diálogo com botões e itens falsos: `src/core/display.cpp`
+- Desenho de imagens: `src/core/display_images.cpp`
+- Menus: `src/core/menu_items/`
+- Tag NFC com URL: `src/modules/rfid/ndef_t4t.h`. O teste é feito pelo compilador:
+
+```
+xtensa-esp32s3-elf-g++ -std=gnu++20 -fsyntax-only tools/test_ndef_t4t.cpp
+```

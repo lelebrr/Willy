@@ -625,6 +625,15 @@ int loopOptions(
     return index;
 }
 
+// Items without a real function are shown in brown
+static uint16_t labelColor(const Option &option, uint16_t color) {
+    return option.label.startsWith(FAKE_PREFIX) ? TFT_BROWN : color;
+}
+
+Option fakeOption(const char *name) {
+    return Option(String(FAKE_PREFIX) + name, []() { displayWarning("Falso: sem funcao real", true); });
+}
+
 Opt_Coord drawOptions(
     int index, std::vector<Option> &options, uint16_t fgcolor, uint16_t selcolor, uint16_t bgcolor,
     bool firstRender
@@ -664,7 +673,7 @@ Opt_Coord drawOptions(
     for (i = 0; i < menuSize; i++) {
         if (i >= init) {
             if (options[i].selected) tft.setTextColor(selcolor, bgcolor); // if selected, change Text color
-            else tft.setTextColor(fgcolor, bgcolor);
+            else tft.setTextColor(labelColor(options[i], fgcolor), bgcolor);
 
             String text = "";
             if (i == index) {
@@ -672,7 +681,7 @@ Opt_Coord drawOptions(
                 coord.x = tftWidth * 0.10 + 5 + FM * LW;
                 coord.y = tft.getCursorY() + 4;
                 coord.size = (tftWidth * 0.8 - 10) / (LW * FM) - 1;
-                coord.fgcolor = fgcolor;
+                coord.fgcolor = labelColor(options[i], fgcolor);
                 coord.bgcolor = bgcolor;
             } else text += " ";
             text += String(options[i].label) + "              ";
@@ -711,16 +720,15 @@ void drawSubmenu(int index, std::vector<Option> &options, const char *title) {
     tft.drawCentreString("/\\", tftWidth / 2, middle_up - (FM * LH + 6), 1);
 #endif
     // Previous item
-    const char *firstOption =
-        index - 1 >= 0 ? options[index - 1].label.c_str() : options[menuSize - 1].label.c_str();
-    tft.setTextColor(willyConfig.secColor);
+    const Option &previous = options[index - 1 >= 0 ? index - 1 : menuSize - 1];
+    tft.setTextColor(labelColor(previous, willyConfig.secColor));
     tft.fillRect(6, middle_up, tftWidth - 12, 8 * FM, willyConfig.bgColor);
-    tft.drawCentreString(firstOption, tftWidth / 2, middle_up, SMOOTH_FONT);
+    tft.drawCentreString(previous.label, tftWidth / 2, middle_up, SMOOTH_FONT);
 
     // Selected item
     int selectedTextSize = options[index].label.length() <= tftWidth / (LW * FG) - 1 ? FG : FM;
     tft.setTextSize(selectedTextSize);
-    tft.setTextColor(willyConfig.priColor);
+    tft.setTextColor(labelColor(options[index], willyConfig.priColor));
     tft.fillRect(6, middle - FG * LH / 2 - 1, tftWidth - 12, FG * LH + 5, willyConfig.bgColor);
     tft.drawCentreString(options[index].label, tftWidth / 2, middle - selectedTextSize * LH / 2, SMOOTH_FONT);
     tft.drawFastHLine(
@@ -730,12 +738,11 @@ void drawSubmenu(int index, std::vector<Option> &options, const char *title) {
         willyConfig.priColor
     );
     // Next Item
-    const char *thirdOption =
-        index + 1 < menuSize ? options[index + 1].label.c_str() : options[0].label.c_str();
+    const Option &next = options[index + 1 < menuSize ? index + 1 : 0];
     tft.setTextSize(FM);
-    tft.setTextColor(willyConfig.secColor);
+    tft.setTextColor(labelColor(next, willyConfig.secColor));
     tft.fillRect(6, middle_down, tftWidth - 12, 8 * FM, willyConfig.bgColor);
-    tft.drawCentreString(thirdOption, tftWidth / 2, middle_down, SMOOTH_FONT);
+    tft.drawCentreString(next.label, tftWidth / 2, middle_down, SMOOTH_FONT);
 
     tft.fillRect(tftWidth - 5, 0, 5, tftHeight, willyConfig.bgColor);
     tft.fillRect(tftWidth - 5, index * tftHeight / menuSize, 5, tftHeight / menuSize, willyConfig.priColor);
@@ -923,33 +930,123 @@ uint16_t getComplementaryColor2(uint16_t color) {
   return (color ^ 0xFFFF) & 0xFFFF;
 }
 
-// Função displayMessage
-int8_t displayMessage(const char *message, const char *leftButton,
-                      const char *centerButton, const char *rightButton,
-                      uint16_t color) {
-  // Implementação básica - apenas mostra mensagem e retorna
-  tft.fillScreen(willyConfig.bgColor);
-  tft.setCursor(10, 50);
-  tft.setTextColor(color, willyConfig.bgColor);
-  tft.println(message);
+static void drawButton(
+    int32_t x, int32_t y, int32_t w, int32_t h, uint32_t color, const char *text, bool inverted = false
+) {
+    if (inverted) {
+        tft.fillRoundRect(x, y, w, h, 5, color);
+    } else {
+        tft.fillRoundRect(x, y, w, h, 5, TFT_BLACK);
+        tft.drawRoundRect(x, y, w, h, 5, color);
+    }
+    tft.setTextColor(inverted ? TFT_BLACK : color);
+    tft.drawString(text, x + w / 2, y + h);
+}
 
-  if (leftButton) {
-    tft.setCursor(10, tftHeight - 40);
-    tft.print(leftButton);
-  }
-  if (centerButton) {
-    tft.setCursor(tftWidth / 2 - 20, tftHeight - 40);
-    tft.print(centerButton);
-  }
-  if (rightButton) {
-    tft.setCursor(tftWidth - 50, tftHeight - 40);
-    tft.print(rightButton);
-  }
+// Returns the side of the chosen button: 0 = left, 1 = center, 2 = right. Esc picks the first one.
+int8_t displayMessage(
+    const char *message, const char *leftButton, const char *centerButton, const char *rightButton,
+    uint16_t color
+) {
+#ifdef HAS_SCREEN
+    uint8_t oldTextDatum = tft.getTextDatum();
+#endif
 
-  // Aguarda input do usuário (implementação simplificada)
-  while (!check(AnyKeyPress))
-    vTaskDelay(100 / portTICK_PERIOD_MS);
-  return 0; // Retorna botão pressionado (simplificado)
+    drawMainBorder(true);
+    tft.setTextColor(color);
+    tft.setTextSize(FM);
+    tft.setTextDatum(TC_DATUM);
+
+    // Handle newline characters in message
+    String msg = String(message);
+    int lines = 1;
+    for (char c : msg) lines += c == '\n';
+    int y = max(10, (tftHeight - 25 - lines * FM * 8) / 2);
+    int start = 0;
+    int end = msg.indexOf('\n');
+
+    while (end != -1) {
+        tft.drawString(msg.substring(start, end), tftWidth / 2, y);
+        y += FM * 8;
+        start = end + 1;
+        end = msg.indexOf('\n', start);
+    }
+    tft.drawString(msg.substring(start), tftWidth / 2, y);
+
+    tft.setTextDatum(BC_DATUM);
+    int16_t buttonHeight = 20;
+    int16_t buttonY = tftHeight - buttonHeight - 5;
+    int16_t buttonWidth = tftWidth / 3 - 10;
+
+    int8_t totalButtons = (leftButton ? 1 : 0) + (centerButton ? 1 : 0) + (rightButton ? 1 : 0);
+    if (totalButtons == 0) totalButtons = 1; // message only: any selection closes it
+    int8_t selected = 0; // Start at first available button
+    bool redraw = true;
+    SelPress = false; // the press that opened the dialog must not answer it
+
+    while (true) {
+        // Same workaround as loopOptions: some boards share the Prev and Esc button
+        if (EscPress && PrevPress) EscPress = false;
+        if (check(EscPress)) { // cancel: first button is always the safe one
+            selected = 0;
+            break;
+        }
+        if (check(PrevPress)) {
+            selected = (selected - 1 + totalButtons) % totalButtons; // Cycle backward
+            redraw = true;
+        }
+        if (check(NextPress)) {
+            selected = (selected + 1) % totalButtons; // Cycle forward
+            redraw = true;
+        }
+        if (check(SelPress)) { break; }
+
+        // Draw buttons with selection highlighting
+        int8_t index = 0;
+
+        if (redraw) {
+            if (leftButton) {
+                drawButton(5, buttonY, buttonWidth, buttonHeight, color, leftButton, selected == index);
+                index++;
+            }
+
+            if (centerButton) {
+                drawButton(
+                    tftWidth / 3 + 5,
+                    buttonY,
+                    buttonWidth,
+                    buttonHeight,
+                    color,
+                    centerButton,
+                    selected == index
+                );
+                index++;
+            }
+
+            if (rightButton) {
+                drawButton(
+                    tftWidth * 2 / 3 + 5,
+                    buttonY,
+                    buttonWidth,
+                    buttonHeight,
+                    color,
+                    rightButton,
+                    selected == index
+                );
+            }
+            redraw = false;
+        }
+
+        delay(10);
+    }
+
+#ifdef HAS_SCREEN
+    tft.setTextDatum(oldTextDatum);
+#endif
+
+    if (!leftButton) selected++;
+    if (!centerButton && selected >= 1) selected = 2;
+    return selected;
 }
 
 // Função turnOffDisplay
@@ -1002,17 +1099,6 @@ void displayScrollingText(const String &text, Opt_Coord &coord) {
     }
 }
 
-bool drawImg(FS &fs, String filename, int x, int y, bool center,
-             int playDurationMs, bool resetButtonStatus) {
-  // Implementação básica - apenas retorna false (não implementada)
-  return false;
-}
-
-bool preparePngBin(FS &fs, String filename) {
-  // Implementação básica - apenas retorna false (não implementada)
-  return false;
-}
-
 //================================================================================
 // MAIS FUNÇÕES FALTANTES - CONTINUAÇÃO
 //================================================================================
@@ -1022,39 +1108,6 @@ void setTftDisplay(int x, int y, uint16_t fc, int size, uint16_t bg) {
   tft.setCursor(x, y);
   tft.setTextColor(fc, bg);
   tft.setTextSize(size);
-}
-
-// Função drawPng (se existir)
-bool drawPng(FS &fs, String filename, int x, int y, bool center) {
-  // Implementação básica para PNG
-  return false; // Não implementado completamente
-}
-
-// Função showGif (se existir)
-#if !defined(LITE_VERSION)
-bool showGif(FS *fs, const char *filename, int x, int y, bool center,
-             int playDurationMs, bool clearButtonStatus) {
-  // Implementação básica para GIF
-  return false; // Não implementado completamente
-}
-#endif
-
-// Função showJpeg (se existir)
-bool showJpeg(FS &fs, String filename, int x, int y, bool center) {
-  // Implementação básica para JPEG
-  return false; // Não implementado completamente
-}
-
-// Função drawBmp (se existir)
-bool drawBmp(FS &fs, String filename, int x, int y, bool center) {
-  // Implementação básica para BMP
-  return false; // Não implementado completamente
-}
-
-// Função drawImg com parâmetros diferentes (se existir)
-bool drawImg(FS &fs, String filename, int x, int y, bool center) {
-  // Versão sobrecarregada
-  return drawImg(fs, filename, x, y, center, 0, true);
 }
 
 // Função isCharging (se existir)

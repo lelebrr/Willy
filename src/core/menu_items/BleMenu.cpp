@@ -8,6 +8,7 @@
 #include "modules/ble/ble_spam.h"
 #include "modules/ble/advanced_ble_atks.h"
 #include "modules/ble/gatt_explorer.h"
+#include "modules/others/clicker.h"
 #include <globals.h>
 
 void BleMenu::optionsMenu() {
@@ -33,26 +34,51 @@ void BleMenu::optionsMenu() {
     }
 
 
-    options.push_back({"Comandos Midia", [=]() { MediaCommands(hid_ble, true); }});
 #if !defined(LITE_VERSION)
-    options.push_back({"Apresentador", [=]() { PresenterMode(hid_ble, true); }});
     options.push_back({"Escanear Bluetooth", ble_scan});
     options.push_back({"GATT Explorer", [=]() { gattExplorer(); }});
-    options.push_back({"iBeacon", [=]() { ibeacon(); }});
-    options.push_back({"Bad BLE", [=]() { ducky_setup(hid_ble, true); }});
-    options.push_back({"Teclado Bluetooth", [=]() { ducky_keyboard(hid_ble, true); }});
+    options.push_back({"Detectores", bleSniffersMenu});
 #endif
-    options.push_back({"Spam de Bluetooth", [=]() { spamMenu(); }});
+    options.push_back({"Teclado e Controle", [this]() { hidMenu(); }});
+    options.push_back({"Spam", [this]() { bleSpamGroupMenu(); }});
 #if !defined(LITE_VERSION)
-    options.push_back({"Ninebot", [=]() { BLENinebot(); }});
     options.push_back({"Ataques Avancados", advancedBLEAtksMenu});
-    options.push_back({"BLE Sniffers", bleSniffersMenu});
-    options.push_back({"BLE Spam Avancado", bleSpamMenu});
+    options.push_back({"iBeacon", [=]() { ibeacon(); }});
+    options.push_back({"Ninebot", [=]() { BLENinebot(); }});
 #endif
     options.push_back({"Config", [this]() { configMenu(); }});
     addOptionToMainMenu();
 
     loopOptions(options, MENU_TYPE_SUBMENU, "Bluetooth");
+}
+
+void BleMenu::hidMenu() {
+    options = {
+        {"Comandos Midia",    [=]() { MediaCommands(hid_ble, true); } },
+#if !defined(LITE_VERSION)
+        {"Apresentador",      [=]() { PresenterMode(hid_ble, true); } },
+        {"Teclado Bluetooth", [=]() { ducky_keyboard(hid_ble, true); }},
+        {"Bad BLE",           [=]() { ducky_setup(hid_ble, true); }   },
+#endif
+#ifdef USB_as_HID // clicker.cpp is only built with USB HID
+        {"Clicker BLE",       bleClickerSetup                         },
+#endif
+        {"Voltar",            [this]() { optionsMenu(); }             },
+    };
+
+    loopOptions(options, MENU_TYPE_SUBMENU, "Teclado e Controle");
+}
+
+void BleMenu::bleSpamGroupMenu() {
+    options = {
+        {"Spam por Sistema",  [=]() { spamMenu(); }      },
+#if !defined(LITE_VERSION)
+        {"Spam por Servico",  bleSpamMenu                },
+#endif
+        {"Voltar",            [this]() { optionsMenu(); }},
+    };
+
+    loopOptions(options, MENU_TYPE_SUBMENU, "Spam Bluetooth");
 }
 
 void BleMenu::configMenu() {

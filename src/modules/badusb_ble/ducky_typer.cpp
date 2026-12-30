@@ -249,7 +249,7 @@ void ducky_setup(HIDInterface *&hid, bool ble) {
         options.push_back({"SD Card", [&]() { fs = &SD; }});
     }
     options.push_back({"LittleFS", [&]() { fs = &LittleFS; }});
-    options.push_back({"Main Menu", [&]() { fs = nullptr; }});
+    options.push_back({"Menu Principal", [&]() { fs = nullptr; }});
 
     loopOptions(options);
 

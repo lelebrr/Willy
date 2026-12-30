@@ -40,28 +40,6 @@ struct IRLearnedSignal {
 };
 
 /**
- * @brief Estrutura para predição de dispositivo IR
- */
-struct IRDevicePrediction {
-    String brand;
-    String model;
-    uint8_t confidence;
-    std::vector<String> suggestedCommands;
-};
-
-/**
- * @brief Estrutura para código IR no banco de dados
- */
-struct IRDatabaseCode {
-    String brand;
-    String device;
-    String command;
-    String protocol;
-    uint64_t data;
-    uint16_t bits;
-};
-
-/**
  * @brief Estrutura para análise de timing
  */
 struct IRTimingAnalysis {
@@ -159,37 +137,6 @@ struct IRAntiReplayConfig {
 std::vector<uint16_t> applyJitter(const std::vector<uint16_t>& rawData, uint8_t jitterPercent);
 
 //================================================================================
-// 4. IR BURST OVERLOAD JAMMER
-//================================================================================
-/**
- * @brief IR Burst Overload Jammer - Flood multi-protocolo
- *
- * O que faz: Flood multi-protocol para cegar todos os receptores IR da sala.
- * Como faz: Envio simultâneo de todos protocolos.
- * Para que serve: Bloqueio total de controles remotos.
- */
-void irBurstOverloadJammer();
-
-/**
- * @brief Configurações do jammer
- */
-struct IRJammerConfig {
-    bool all_protocols = true;
-    bool nec = true;
-    bool sony = true;
-    bool samsung = true;
-    bool rc5 = true;
-    bool rc6 = true;
-    bool lg = true;
-    bool panasonic = true;
-    uint16_t burst_duration_ms = 1000;
-    uint16_t interval_ms = 100;
-    uint32_t total_duration_ms = 0; // 0 = até cancelar
-};
-
-void irBurstOverloadJammer(const IRJammerConfig& config);
-
-//================================================================================
 // 5. IR WIFI REMOTE BRIDGE
 //================================================================================
 /**
@@ -211,133 +158,14 @@ void startIRWebServer();
  */
 void stopIRWebServer();
 
-//================================================================================
-// 6. STEALTH LOW-DUTY IR BLASTER
-//================================================================================
-/**
- * @brief Stealth Low-Duty IR Blaster - Envia comandos covert
- *
- * O que faz: Envia comandos com duty cycle mínimo (quase invisível).
- * Como faz: Pulses espaçados.
- * Para que serve: Operações covert.
- */
+// Repete o comando escolhido (LG ou codigo NEC digitado) ate ESC
 void stealthLowDutyIRBlaster();
-
-/**
- * @brief Configurações stealth
- */
-struct IRStealthConfig {
-    uint8_t duty_cycle_percent = 10; // 10% do normal
-    uint32_t pulse_gap_us = 1000;    // Gap entre pulsos
-    uint8_t repeat_count = 3;
-    bool spread_spectrum = false;
-};
-
-/**
- * @brief Envia sinal IR stealth
- */
-void sendStealthIR(const uint64_t data, uint16_t bits, decode_type_t protocol, const IRStealthConfig& config);
-
-//================================================================================
-// 7. SMART IR DEVICE PREDICTOR
-//================================================================================
-/**
- * @brief Smart IR Device Predictor - Adivinha marca por 1 sinal
- *
- * O que faz: Depois de 1 sinal, adivinha marca e sugere comandos.
- * Como faz: Banco offline + matching.
- * Para que serve: Uso imediato sem aprender tudo.
- */
+// Mostra a marca indicada pelo protocolo do sinal recebido
 void smartIRDevicePredictor();
-
-/**
- * @brief Prediz dispositivo baseado no sinal
- */
-IRDevicePrediction predictDevice(decode_type_t protocol, uint64_t data, uint16_t bits);
-
-/**
- * @brief Obtém comandos sugeridos para uma marca
- */
-std::vector<IRDatabaseCode> getSuggestedCommands(const String& brand);
-
-//================================================================================
-// 8. OFFLINE IR DATABASE BRUTE
-//================================================================================
-/**
- * @brief Offline IR Database Brute - Testa todos códigos de uma marca
- *
- * O que faz: Testa todos códigos conhecidos de uma marca.
- * Como faz: SD com 10k+ códigos.
- * Para que serve: Universal remoto destrutivo.
- */
+// Envia todos os comandos de TV da marca escolhida
 void offlineIRDatabaseBrute();
-
-/**
- * @brief Configurações de brute force
- */
-struct IRBruteConfig {
-    String brand;
-    String device_type; // TV, AC, Projector, etc.
-    uint16_t delay_ms = 100;
-    bool stop_on_response = true;
-    uint32_t max_codes = 10000;
-};
-
-/**
- * @brief Carrega banco de dados IR do SD
- */
-std::vector<IRDatabaseCode> loadIRDatabase(const String& brand);
-
-/**
- * @brief Executa brute force com configuração
- */
-void executeIRBrute(const IRBruteConfig& config);
-
-//================================================================================
-// 9. SYNCHRONIZED MULTI-IR ATTACK
-//================================================================================
-/**
- * @brief Synchronized Multi-IR Attack - Controla múltiplos dispositivos
- *
- * O que faz: Controla 5 dispositivos ao mesmo tempo.
- * Como faz: Envio paralelo.
- * Para que serve: Chaos em sala de reunião.
- */
+// Envia Power para as marcas de TV marcadas
 void synchronizedMultiIRAttack();
-
-/**
- * @brief Estrutura para dispositivo alvo
- */
-struct IRTarget {
-    String name;
-    decode_type_t protocol;
-    uint64_t power_code;
-    uint64_t volume_up_code;
-    uint64_t volume_down_code;
-    uint64_t channel_up_code;
-    uint64_t channel_down_code;
-};
-
-/**
- * @brief Configurações de ataque múltiplo
- */
-struct MultiIRConfig {
-    std::vector<IRTarget> targets;
-    bool sync_power = false;
-    bool sync_volume = false;
-    uint8_t repeat_count = 2;
-    uint32_t interval_ms = 100;
-};
-
-/**
- * @brief Adiciona alvo ao ataque
- */
-void addIRTarget(const IRTarget& target);
-
-/**
- * @brief Executa ataque em todos os dispositivos
- */
-void executeMultiIRAttack(const MultiIRConfig& config);
 
 //================================================================================
 // 10. IR WAVEFORM VISUALIZER
@@ -360,11 +188,6 @@ struct IRWaveformData {
     uint32_t totalTime;
     uint16_t pulseCount;
 };
-
-/**
- * @brief Captura waveform para visualização
- */
-IRWaveformData captureIRWaveform();
 
 /**
  * @brief Desenha waveform no display
@@ -409,10 +232,5 @@ String protocolToString(decode_type_t protocol);
  * @brief Converte string para protocolo
  */
 decode_type_t stringToProtocol(const String& str);
-
-/**
- * @brief Detecta se houve resposta do dispositivo
- */
-bool detectIRResponse();
 
 #endif // __ADVANCED_IR_ATKS_H__

@@ -1,5 +1,7 @@
 # BadUSB & HID Attacks - Documentação Completa
 
+> **Desatualizado em parte.** Menus, itens falsos e funções removidas mudaram em 30/12/2026: veja [mudancas_menus_firmware.md](mudancas_menus_firmware.md).
+
 ## ⚠️ AVISO LEGAL
 
 **Este código é fornecido EXCLUSIVAMENTE para fins educacionais e de pesquisa em segurança.**

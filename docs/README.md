@@ -27,6 +27,8 @@
 
 </div>
 
+📌 **Mudanças mais recentes:** [menus, funções reais e itens falsos](mudancas_menus_firmware.md)
+
 ---
 
 > ⚠️ **AVISO LEGAL:** Este firmware é fornecido **exclusivamente para fins educacionais e de pesquisa em segurança**. O uso indevido pode ser ilegal. Use apenas em ambientes controlados e com autorização explícita. Os desenvolvedores não se responsabilizam pelo uso indevido deste software.

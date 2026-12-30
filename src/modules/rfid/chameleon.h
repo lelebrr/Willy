@@ -29,6 +29,7 @@ public:
     enum AppMode {
         BATTERY_INFO_MODE,
         FACTORY_RESET_MODE,
+        CHANGE_SLOT_MODE,
 
         LF_READ_MODE,
         LF_SCAN_MODE,
@@ -124,6 +125,7 @@ private:
 
     void getBatteryInfo();
     void factoryReset();
+    void changeActiveSlot();
     // void erase_card();
     // void write_ndef_data();
 

@@ -8,13 +8,5 @@ void advancedUsbAtksMenu();
 // Attack Functions
 void touchMacroRecorder();
 void stealthMouseJiggler();
-void keyboardMouseWorm();
-void conditionalDelayedPayload();
-void hidCredentialHarvester();
-void ledBlinkExfilChannel();
-void multiOsPayloadSwitcher();
-void hidTimingSideChannel();
-void ransomwareSimulationDemo();
-void persistentHidBackdoor();
 
 #endif

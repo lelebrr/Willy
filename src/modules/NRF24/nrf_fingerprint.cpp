@@ -18,7 +18,7 @@ void nrf_device_fingerprint() {
     drawMainBorder();
     tft.setCursor(10, 35);
     tft.setTextSize(FM);
-    tft.println("NRF Fingerprint");
+    tft.println("Contar Pacotes");
     tft.setTextSize(FP);
 
     if (CHECK_NRF_SPI(mode)) {
@@ -35,7 +35,7 @@ void nrf_device_fingerprint() {
     uint32_t last_hop = millis();
 
     tft.setCursor(10, 60);
-    tft.println("Listening for addresses...");
+    tft.println("Escutando os canais...");
 
     uint32_t start_time = millis();
     while (!check(EscPress) && (millis() - start_time < 60000)) {

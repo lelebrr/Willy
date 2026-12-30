@@ -7,7 +7,7 @@
 // ===== PUBLIC API =====
 void clicker_setup();   // Main entry point for USB clicker
 void usbClickerSetup(); // Alias for USB mode
-void bleClickerSetup(); // BLE mode (not yet implemented)
+void bleClickerSetup(); // BLE presentation clicker
 
 // ===== CONFIGURATION STRUCTURES =====
 

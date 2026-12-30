@@ -8,6 +8,9 @@
 using namespace nrf_common;
 
 void nrf_stealth_exfil() {
+    if (displayMessage("Envia SSID, senha e MAC\ndeste aparelho pelo ar,\nsem criptografia.\nContinuar?", "Nao", nullptr, "Sim", TFT_RED) != 2)
+        return;
+
     NRF24_MODE mode = nrf_setMode();
     if (!nrf_start(mode)) {
         displayError("NRF24 not found");
@@ -21,7 +24,7 @@ void nrf_stealth_exfil() {
     tft.println("NRF Stealth Exfil");
     tft.setTextSize(FP);
 
-    displayWarning("DEMO EDUCACIONAL");
+    displayWarning("Transmissao real");
     delay(1500);
 
     if (CHECK_NRF_SPI(mode)) {

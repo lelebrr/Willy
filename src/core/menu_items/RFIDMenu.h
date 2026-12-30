@@ -14,6 +14,9 @@ public:
 
 private:
     void configMenu(void);
+    void readWriteMenu(void);
+    void attacksMenu(void);
+    void devicesMenu(void);
 };
 
 #endif

@@ -9,7 +9,6 @@ void StealthLowPowerExfilBeacon();
 void MultiDeviceCoordinatedReplay();
 void ProtocolFuzzerSmart();
 void FalseAlarmTriggerLoop();
-void TPMSSpoofChaos();
 void RollingCodeLearnerReplay();
 void SpectrumTargetLock();
 

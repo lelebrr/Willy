@@ -14,6 +14,8 @@ public:
 
 private:
     void configMenu(void);
+    void hidMenu(void);
+    void bleSpamGroupMenu(void);
     void setBleNameMenu(void);
 };
 

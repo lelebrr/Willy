@@ -19,6 +19,10 @@
 #define MENU_TYPE_SUBMENU 1
 #define MENU_TYPE_REGULAR 2
 
+#define FAKE_PREFIX "[falso] "
+// Menu item without a real function: drawn in brown, only shows a notice
+Option fakeOption(const char *name);
+
 void panelSleep(bool on);
 void turnOffDisplay();
 bool wakeUpScreen();

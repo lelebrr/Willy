@@ -29,7 +29,9 @@ void ConfigMenu::optionsMenu() {
 #ifdef HAS_RGB_LED
         {"Config LED", [this]() { ledMenu(); }},
 #endif
+#if !defined(LITE_VERSION) && (defined(BUZZ_PIN) || defined(HAS_NS4168_SPKR) || defined(CYD))
         {"Config Áudio", [this]() { audioMenu(); }},
+#endif
         {"Config Joystick", [this]() { joystickMenu(); }},
         {"Config Sistema", [this]() { systemMenu(); }},
         {"Energia", [this]() { powerMenu(); }},
@@ -217,7 +219,7 @@ void ConfigMenu::advancedMenu() {
                                           "Fabrica?\nDados serao perdidos!",
                                           "Nao", nullptr, "Sim", TFT_RED);
 
-           if (choice == 1) {
+           if (choice == 2) {
              // User confirmed - perform factory reset
              willyConfigPins.factoryReset();
              willyConfig.factoryReset(); // Restarts ESP
@@ -253,7 +255,7 @@ void ConfigMenu::powerMenu() {
            int8_t choice = displayMessage("Desligar Dispositivo?", "Nao",
                                           nullptr, "Sim", TFT_RED);
 
-           if (choice == 1) {
+           if (choice == 2) {
              powerOff();
            }
          }},

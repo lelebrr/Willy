@@ -1,5 +1,7 @@
 # Cyber Menu UI (Willy v2.1 Evolution)
 
+> **Desatualizado em parte.** Menus, itens falsos e funções removidas mudaram em 30/12/2026: veja [mudancas_menus_firmware.md](mudancas_menus_firmware.md).
+
 O Cyber Menu do Willy é uma interface de usuário avançada e de alto desempenho, projetada para telas embarcadas (como a do CYD 2.8"). Ele integra animações LVGL avançadas e monitoramento do sistema em tempo real.
 
 ## Recursos

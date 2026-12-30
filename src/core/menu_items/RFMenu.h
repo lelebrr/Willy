@@ -14,6 +14,9 @@ public:
 
 private:
     void configMenu(void);
+    void copyMenu(void);
+    void spectrumMenu(void);
+    void attacksMenu(void);
 };
 
 #endif

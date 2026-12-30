@@ -1,5 +1,7 @@
 # 🔖 NFC / RFID Avançado - Documentação Completa
 
+> **Desatualizado em parte.** Menus, itens falsos e funções removidas mudaram em 30/12/2026: veja [mudancas_menus_firmware.md](mudancas_menus_firmware.md).
+
 > **AVISO LEGAL:** Este documento é fornecido exclusivamente para fins educacionais e de pesquisa em segurança. O uso indevido pode ser ilegal. Use apenas em ambientes controlados e com autorização.
 
 ---

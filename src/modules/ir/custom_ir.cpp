@@ -59,7 +59,7 @@ void selectRecentIrMenu() {
         {recent_ircode->filepath.c_str(),
          [recent_ircode, &selected_code]() { selected_code = recent_ircode; }});
   }
-  options.push_back({"Main Menu", [&]() { exit = true; }});
+  options.push_back({"Menu Principal", [&]() { exit = true; }});
 
   int idx = 0;
   while (1) {
@@ -793,7 +793,7 @@ bool chooseCmdIrFile(FS *fs, String filepath) {
   }
 
   bool exit = false;
-  options.push_back({"Main Menu", [&]() { exit = true; }});
+  options.push_back({"Menu Principal", [&]() { exit = true; }});
   databaseFile.close();
 
 #ifdef USE_BOOST /// DISABLE 5V OUTPUT

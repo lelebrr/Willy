@@ -76,6 +76,10 @@ void Chameleon::loop() {
       factoryReset();
       break;
 
+    case CHANGE_SLOT_MODE:
+      changeActiveSlot();
+      break;
+
     case FULL_SCAN_MODE:
       fullScanTags();
       break;
@@ -159,6 +163,7 @@ void Chameleon::selectMode() {
   addOptionSetMode("LF UID Custom.", LF_CUSTOM_UID_MODE);
 
   addOptionSetMode("Scan Completo", FULL_SCAN_MODE);
+  addOptionSetMode("Trocar Slot Ativo", CHANGE_SLOT_MODE);
   addOptionSetMode("Reset de Fabrica", FACTORY_RESET_MODE);
 
   loopOptions(options);
@@ -348,6 +353,22 @@ void Chameleon::getBatteryInfo() {
   _battery_set = true;
 
   vTaskDelay(pdMS_TO_TICKS(200));
+}
+
+void Chameleon::changeActiveSlot() {
+  uint8_t slot = selectSlot();
+
+  displayBanner();
+
+  if (chmUltra.cmdChangeActiveSlot(slot) &&
+      chmUltra.cmdChangeMode(chmUltra.HW_MODE_EMULATOR)) {
+    displaySuccess("Slot " + String(slot) + " ativo");
+    delayWithReturn(1000);
+  } else {
+    displayError("Erro ao trocar de slot.", true);
+  }
+
+  setMode(BATTERY_INFO_MODE);
 }
 
 void Chameleon::factoryReset() {

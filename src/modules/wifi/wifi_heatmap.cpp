@@ -47,11 +47,11 @@ void encryptedTrafficFingerprint() {
   drawMainBorderWithTitle("TRAFFIC FINGERPRINT");
   displayTextLine("Monitorando trafego encriptado...");
 
-  // Enable promiscuous mode
+  packetCount = 0;
+  if (WiFi.getMode() == WIFI_MODE_NULL) WiFi.mode(WIFI_STA); // promiscuous needs the radio on
   esp_wifi_set_promiscuous(true);
   esp_wifi_set_promiscuous_rx_cb(&promiscuousCallback);
 
-  int packetCount = 0;
   unsigned long startTime = millis();
 
   while (!check(EscPress)) {

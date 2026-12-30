@@ -129,13 +129,10 @@ void advancedAtksMenu() {
   options.clear();
   options.push_back({"Beacon Fuzzer", [&]() { dynamicBeaconFuzzer(); }});
   options.push_back({"Battery Drain", [&]() { clientBatteryDrain(); }});
-  options.push_back({"Visual Heatmap", [&]() { visualWifiHeatmap(); }});
   options.push_back({"WPA3 Downgrade", [&]() { wpa3DowngradeAttack(); }});
   options.push_back({"IoT Exploit Injector", [&]() { iotExploitInjector(); }});
   options.push_back({"Mesh Disruptor", [&]() { meshDisruptor(); }});
   options.push_back({"Smart Deauth", [&]() { smartDeauthScheduler(); }});
-  options.push_back(
-      {"Traffic Fingerprint", [&]() { encryptedTrafficFingerprint(); }});
   options.push_back({"Session Hijack", [&]() { sessionHijackPortal(); }});
   options.push_back({"Mgmt Frame Bypass", [&]() { mgmtFrameBypassFlood(); }});
   addOptionToMainMenu();
@@ -578,10 +575,10 @@ void visualWifiHeatmap() {
       uint8_t bssid[6];
       memcpy(bssid, WiFi.BSSID(i), 6);
 
-      // Calcula posição baseado no canal
-      int x = 10 + (channel % 4) * (map_width / 4) + random(-10, 10);
-      int y =
-          margin_top + map_height / 2 + random(-map_height / 4, map_height / 4);
+      // Eixo X = canal, eixo Y = sinal (mais forte em cima)
+      int x = map(constrain(channel, 1, 14), 1, 14, 10, display_width - 60);
+      int y = map(constrain(rssi, -95, -30), -30, -95, margin_top + 10,
+                  display_height - margin_bottom - 10);
 
       // Limita às bordas
       x = constrain(x, 10, display_width - 20);

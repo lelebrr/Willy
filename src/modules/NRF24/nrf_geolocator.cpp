@@ -17,7 +17,7 @@ void nrf_signal_geolocator() {
     drawMainBorder();
     tft.setCursor(10, 35);
     tft.setTextSize(FM);
-    tft.println("Signal Geo-Locator");
+    tft.println("Medidor de Sinal");
     tft.setTextSize(FP);
 
     if (CHECK_NRF_SPI(mode)) {

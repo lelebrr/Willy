@@ -1573,7 +1573,7 @@ String loopSD(fs::FS &fs, bool filePicker, String allowed_ext,
                                      }});
           }
           options.push_back(Option{"Close Menu", [&]() { yield(); }});
-          options.push_back({"Main Menu", [&]() { exit = true; }});
+          options.push_back({"Menu Principal", [&]() { exit = true; }});
           if (!filePicker)
             loopOptions(options);
           else {

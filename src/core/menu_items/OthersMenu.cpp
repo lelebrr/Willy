@@ -2,16 +2,11 @@
 
 #include "core/display.h"
 #include "core/utils.h"
-#include "modules/badusb_ble/ducky_typer.h"
 #include "modules/bjs_interpreter/interpreter.h"
-#include "modules/others/clicker.h"
 #include "modules/others/ibutton.h"
 #include "modules/others/mic.h"
 #include "modules/others/qrcode_menu.h"
 #include "modules/others/tururururu.h"
-#ifdef USB_as_HID
-#include "modules/badusb_ble/advanced_usb_attacks.h"
-#endif
 // Removed: #include "modules/others/timer.h"
 
 void OthersMenu::optionsMenu() {
@@ -23,11 +18,6 @@ void OthersMenu::optionsMenu() {
         {"Microfone",    [this]() { micMenu(); }      }, //@deveclipse
 #endif
 
-// New consolidated BadUSB & HID submenu
-#if !defined(LITE_VERSION) || defined(USB_as_HID)
-        {"BadUSB & HID", [this]() { badUsbHidMenu(); }},
-#endif
-
 #ifndef LITE_VERSION
         {"iButton",      setup_ibutton                },
 #endif
@@ -37,24 +27,6 @@ void OthersMenu::optionsMenu() {
 
     addOptionToMainMenu();
     loopOptions(options, MENU_TYPE_SUBMENU, "Outros");
-}
-
-void OthersMenu::badUsbHidMenu() {
-    options = {
-#ifndef LITE_VERSION
-        {"BadUSB",       [=]() { ducky_setup(hid_usb, false); }   },
-        {"Teclado USB",  [=]() { ducky_keyboard(hid_usb, false); }},
-#endif
-
-#ifdef USB_as_HID
-        {"Clicker USB",  clicker_setup                            },
-        {"Atks Avancados", advancedUsbAtksMenu                    },
-#endif
-
-        {"Voltar",       [this]() { optionsMenu(); }              },
-    };
-
-    loopOptions(options, MENU_TYPE_SUBMENU, "BadUSB & HID");
 }
 
 void OthersMenu::micMenu() {

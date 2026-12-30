@@ -1519,7 +1519,7 @@ RELOAD:
       {String("CE/GDO0=" + String(points.io0)).c_str(), [&]() { opt = 5; }},
       {String("NC/GDO2=" + String(points.io2)).c_str(), [&]() { opt = 6; }},
       {"Save Config", [&]() { opt = 7; }, changed},
-      {"Main Menu", [&]() { opt = 0; }},
+      {"Menu Principal", [&]() { opt = 0; }},
   };
 
   loopOptions(options);
@@ -1583,7 +1583,7 @@ RELOAD:
       {String("RX = " + String(points.rx)).c_str(), [&]() { opt = 1; }},
       {String("TX = " + String(points.tx)).c_str(), [&]() { opt = 2; }},
       {"Save Config", [&]() { opt = 7; }, changed},
-      {"Main Menu", [&]() { opt = 0; }},
+      {"Menu Principal", [&]() { opt = 0; }},
   };
 
   loopOptions(options);
@@ -1631,7 +1631,7 @@ RELOAD:
       {String("SDA = " + String(points.sda)).c_str(), [&]() { opt = 1; }},
       {String("SCL = " + String(points.scl)).c_str(), [&]() { opt = 2; }},
       {"Save Config", [&]() { opt = 7; }, changed},
-      {"Main Menu", [&]() { opt = 0; }},
+      {"Menu Principal", [&]() { opt = 0; }},
   };
 
   loopOptions(options);
@@ -1691,7 +1691,7 @@ void setTheme() {
                 willyConfig.saveFile();
                 fs = nullptr;
               }},
-             {"Main Menu", [&]() { fs = nullptr; }}};
+             {"Menu Principal", [&]() { fs = nullptr; }}};
   if (setupSdCard()) {
     options.insert(options.begin(), {"SD Card", [&]() { fs = &SD; }});
   }

@@ -4,7 +4,6 @@
 #include "core/utils.h"
 #include "modules/rf/record.h"
 #include "modules/rf/rf_bruteforce.h"
-#include "modules/rf/rf_jammer.h"
 #include "modules/rf/rf_listen.h"
 #include "modules/rf/rf_scan.h"
 #include "modules/rf/rf_send.h"
@@ -14,54 +13,12 @@
 
 void RFMenu::optionsMenu() {
     options = {
-        {"Escanear/Copiar",       [=]() { RFScan(); }       },
+        {"Ler, Copiar e Enviar", [this]() { copyMenu(); }    },
+        {"Espectro",             [this]() { spectrumMenu(); }},
 #if !defined(LITE_VERSION)
-        {"Gravar RAW",      rf_raw_record             }, // Pablo-Ortiz-Lopez
-        {"SubGHz Personalizado",   sendCustomRF              },
+        {"Ataques",              [this]() { attacksMenu(); } },
 #endif
-        {"Espectro",        rf_spectrum               },
-#if !defined(LITE_VERSION)
-        {"Espectro RSSI",   rf_CC1101_rssi            }, // @Pirata
-        {"Espectro OndaQ", rf_SquareWave             }, // @Pirata
-        {"Espectrograma",      rf_waterfall              }, // dev_eclipse
-#if (defined(BUZZ_PIN) || defined(HAS_NS4168_SPKR) || defined(CYD)) && defined(RF_LISTEN_H)
-        {"Ouvir",          rf_listen                 }, // dev_eclipse
-#endif
-        {"Força Bruta",      rf_bruteforce             },
-        {"Garage Brute P2262", [=]() { PredictiveGarageBrute(); } },
-        {"Stealth L.P. Beacon", [=]() { StealthLowPowerExfilBeacon(); } },
-        {"Coord. Replay Seq", [=]() { MultiDeviceCoordinatedReplay(); } },
-        {"Smart Fuzzer",      [=]() { ProtocolFuzzerSmart(); }          },
-        {"Alarm Trigger",     [=]() { FalseAlarmTriggerLoop(); }        },
-        {"TPMS Spoof",        [=]() { TPMSSpoofChaos(); }               },
-        {"Rolling Learner",   [=]() { RollingCodeLearnerReplay(); }     },
-        {"Spectrum Lock",     [=]() { SpectrumTargetLock(); }           },
-        {"Sensor Drain Flood", [=]() { SensorBatteryDrainFlood(); } },
-        {"Jammer Intermitente",
-         [=]() {
-             if (displayMessage("AVISO: Jamming pode ser\nilegal. Continuar?", "Não", nullptr, "Sim", TFT_RED) ==
-                 2) {
-                 RFJammer(0);
-             }
-         }},
-
-#endif
-        {"Jammer Contínuo",
-         [=]() {
-             if (displayMessage("AVISO: Jamming pode ser\nilegal. Continuar?", "Não", nullptr, "Sim", TFT_RED) ==
-                 2) {
-                 RFJammer(1);
-             }
-         }},
-        {"Jammer Hopper",
-         [=]() {
-             if (displayMessage("AVISO: Jamming pode ser\nilegal. Continuar?", "Não", nullptr, "Sim", TFT_RED) ==
-                 2) {
-                 RFJammer(2);
-             }
-         }},
-
-        {"Config",          [this]() { configMenu(); }},
+        {"Config",               [this]() { configMenu(); }  },
     };
     addOptionToMainMenu();
 
@@ -72,6 +29,56 @@ void RFMenu::optionsMenu() {
 
     loopOptions(options, MENU_TYPE_SUBMENU, txt.c_str());
 }
+
+void RFMenu::copyMenu() {
+    options = {
+        {"Escanear/Copiar",      [=]() { RFScan(); }       },
+#if !defined(LITE_VERSION)
+        {"Gravar RAW",           rf_raw_record             }, // Pablo-Ortiz-Lopez
+        {"SubGHz Personalizado", sendCustomRF              },
+#endif
+        {"Voltar",               [this]() { optionsMenu(); }},
+    };
+
+    loopOptions(options, MENU_TYPE_SUBMENU, "Ler, Copiar e Enviar");
+}
+
+void RFMenu::spectrumMenu() {
+    options = {
+        {"Espectro",       rf_spectrum                        },
+#if !defined(LITE_VERSION)
+        {"Espectro RSSI",  rf_CC1101_rssi                     }, // @Pirata
+        {"Espectro OndaQ", rf_SquareWave                      }, // @Pirata
+        {"Espectrograma",  rf_waterfall                       }, // dev_eclipse
+        {"Spectrum Lock",  [=]() { SpectrumTargetLock(); }    },
+#if (defined(BUZZ_PIN) || defined(HAS_NS4168_SPKR) || defined(CYD)) && defined(RF_LISTEN_H)
+        {"Ouvir",          rf_listen                          }, // dev_eclipse
+#endif
+#endif
+        {"Voltar",         [this]() { optionsMenu(); }        },
+    };
+
+    loopOptions(options, MENU_TYPE_SUBMENU, "Espectro");
+}
+
+#if !defined(LITE_VERSION)
+void RFMenu::attacksMenu() {
+    options = {
+        {"Força Bruta",         rf_bruteforce                              },
+        {"Garage Brute P2262",  [=]() { PredictiveGarageBrute(); }         },
+        {"Stealth L.P. Beacon", [=]() { StealthLowPowerExfilBeacon(); }    },
+        {"Coord. Replay Seq",   [=]() { MultiDeviceCoordinatedReplay(); }  },
+        {"Smart Fuzzer",        [=]() { ProtocolFuzzerSmart(); }           },
+        {"Alarm Trigger",       [=]() { FalseAlarmTriggerLoop(); }         },
+        {"Rolling Learner",     [=]() { RollingCodeLearnerReplay(); }      },
+        {"Sensor Drain Flood",  [=]() { SensorBatteryDrainFlood(); }       },
+        fakeOption("TPMS Spoof"),
+        {"Voltar",              [this]() { optionsMenu(); }                },
+    };
+
+    loopOptions(options, MENU_TYPE_SUBMENU, "Ataques RF");
+}
+#endif
 
 void RFMenu::configMenu() {
     options = {
