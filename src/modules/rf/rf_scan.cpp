@@ -1,5 +1,4 @@
 #include "rf_scan.h"
-#include "core/SecurityUtils.h"
 #include "core/advanced_logger.h"
 #include "core/led_control.h"
 #include "core/sd_functions.h"
@@ -24,14 +23,6 @@ RFScan::~RFScan() { deinitRfModule(); }
 void RFScan::setup() {
   ADVANCED_LOGGER.log(LogLevel::INFO, TAG_RF_SCAN,
                       "Iniciando configuração do scan RF");
-
-  // Validação de segurança: verificar acesso ao hardware RF
-  if (!SecurityUtils::validateHardwareAccess("RF_SCAN")) {
-    ADVANCED_LOGGER.log(LogLevel::ERROR, TAG_RF_SCAN,
-                        "Acesso negado ao hardware RF para scan");
-    displayError("Acesso RF negado");
-    return;
-  }
 
   // Validação de frequência
   if (!validateRfFrequency(willyConfigPins.rfFreq)) {
@@ -71,9 +62,7 @@ void RFScan::setup() {
   restartScan = false;
 
   // Inicializar variáveis de controle otimizadas
-  scan_start_time = millis();
   signals = 0;
-  last_rssi_update = 0;
 
   ADVANCED_LOGGER.log(LogLevel::INFO, TAG_RF_SCAN,
                       "Configuração do scan RF concluída");

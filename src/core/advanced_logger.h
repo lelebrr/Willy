@@ -124,6 +124,17 @@ public:
     getInstance().log(level, module, message);
   }
 
+  // Overload por TAG textual: RFModule/rf_scan chamam
+  // ADVANCED_LOGGER.log(level, "TAG", formato, ...).
+  void log(LogLevel level, const char *tag, const char *format, ...) {
+    char buf[256];
+    va_list ap;
+    va_start(ap, format);
+    vsnprintf(buf, sizeof(buf), format, ap);
+    va_end(ap);
+    log(level, LogModule::SYSTEM, "[%s] %s", tag, buf);
+  }
+
   // Métodos convenientes
   void debug(LogModule module, const char *format, ...);
   void info(LogModule module, const char *format, ...);
@@ -193,6 +204,11 @@ private:
   static const char *LEVEL_STRINGS[];
   static const char *MODULE_STRINGS[];
 };
+
+// Atalho usado pelos módulos RF: ADVANCED_LOGGER.log(...)
+#ifndef ADVANCED_LOGGER
+#define ADVANCED_LOGGER AdvancedLogger::getInstance()
+#endif
 
 // Macros de logging convenientes (compatíveis com WillyLogger)
 #ifndef LOG_TRACE

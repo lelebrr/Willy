@@ -1,6 +1,5 @@
 #include "RFModule.h"
 #include "../core/BenchmarkManager.h"
-#include "../core/SecurityUtils.h"
 #include "core/advanced_logger.h"
 #include "rf_utils.h"
 #include <esp_log.h>
@@ -18,13 +17,6 @@ bool RFModule::init() {
   }
 
   ADVANCED_LOGGER.log(LogLevel::INFO, TAG, "Inicializando módulo RF...");
-
-  // Validação de segurança: verificar se o hardware RF está disponível
-  if (!SecurityUtils::validateHardwareAccess("RF")) {
-    ADVANCED_LOGGER.log(LogLevel::ERROR, TAG,
-                        "Acesso ao hardware RF negado por segurança");
-    return false;
-  }
 
   // Inicialização do módulo RF com validações
   try {
@@ -96,10 +88,6 @@ void RFModule::process() {
     }
     last_health_check = now;
   }
-}
-
-int RFModule::getPriority() const {
-  return 80; // Prioridade alta
 }
 
 bool RFModule::executeCommand(const String &command, JsonDocument &result) {
