@@ -1,5 +1,4 @@
 #include "core/main_menu.h"
-#include <Adafruit_NeoPixel.h>
 #include <Arduino.h>
 #include <HardwareSerial.h>
 #include <globals.h>
@@ -51,8 +50,6 @@ io_expander ioExpander;
 WillyConfig willyConfig;
 WillyConfigPins willyConfigPins;
 
-Adafruit_NeoPixel pixels =
-    Adafruit_NeoPixel(LED_COUNT, RGB_LED, NEO_GRB + NEO_KHZ800);
 
 SerialCli serialCli;
 WillyUSBSerial usbSerial(&Serial);
@@ -573,9 +570,8 @@ void init_clock() {
  **  Led initialisation
  *********************************************************************/
 void init_led() {
-#ifdef HAS_RGB_LED
-  pixels.begin();
-#endif
+  // LED RGB é controlado pelo FastLED (ver led_control.cpp / beginLed()).
+  // A antiga init via Adafruit_NeoPixel era redundante (nunca chamava show()).
 }
 
 /*********************************************************************
