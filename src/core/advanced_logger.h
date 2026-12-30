@@ -115,6 +115,15 @@ public:
   void log(LogLevel level, LogModule module, const String &message,
            const JsonDocument &extraData);
 
+  // Overloads estáticos de compatibilidade: vários módulos chamam
+  // AdvancedLogger::log(module, level, mensagem) na ordem invertida.
+  static void log(LogModule module, LogLevel level, const char *message) {
+    getInstance().log(level, module, "%s", message);
+  }
+  static void log(LogModule module, LogLevel level, const String &message) {
+    getInstance().log(level, module, message);
+  }
+
   // Métodos convenientes
   void debug(LogModule module, const char *format, ...);
   void info(LogModule module, const char *format, ...);

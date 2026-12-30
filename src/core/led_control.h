@@ -5,8 +5,8 @@
 #ifdef HAS_RGB_LED
 #include <Arduino.h>
 #include <FastLED.h>
+// FastLED 3.10.x keeps CRGB in namespace fl but CFastLED/FastLED/WS2812B global.
 using fl::CRGB;
-using fl::CFastLED;
 
 #define LED_EFFECT_SOLID 0
 #define LED_COLOR_BREATHE 1

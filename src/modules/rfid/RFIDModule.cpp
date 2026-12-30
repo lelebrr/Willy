@@ -46,10 +46,6 @@ void RFIDModule::process() {
   // Por enquanto, sem processamento específico no loop
 }
 
-int RFIDModule::getPriority() const {
-  return 90; // Prioridade mais alta
-}
-
 bool RFIDModule::executeCommand(const String &command, JsonDocument &result) {
   (void)command;
   (void)result;
