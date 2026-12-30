@@ -5,8 +5,12 @@
 #include "core/SecurityUtils.h"
 #include "core/SystemModel.h"
 #include "core/SystemView.h"
+#include "core/advanced_logger.h" // LogLevel para logWiFiEvent
 #include <ArduinoJson.h>
 #include <memory>
+
+// Gerenciador de ataque adaptativo, definido em WiFiModule.cpp
+class AdaptiveAttackManager;
 
 /**
  * @brief Módulo WiFi do Willy Firmware - Análise e Ataques de Rede Wireless
@@ -294,6 +298,8 @@ private:
    */
   bool initialized_;
 
+  AdaptiveAttackManager *adaptiveManager_;
+
   /**
    * @brief Cache otimizado para resultados de scanning
    *
@@ -380,7 +386,8 @@ private:
   /**
    * @brief Logging otimizado com níveis de severidade
    */
-  void logWiFiEvent(const String &event, const String &details = "");
+  void logWiFiEvent(const String &event, const String &details = "",
+                    LogLevel level = LogLevel::INFO);
 };
 
 #endif // __WIFI_MODULE_H__

@@ -3,8 +3,10 @@
 #include "../core/SecurityUtils.h" // Para validações de segurança
 #include "../core/SystemManager.h"
 #include "../core/advanced_logger.h" // Para logging avançado
+#include "../ml/MLModule.h"              // Para static_cast de getModule("ML")
 #include "wifi_atks.h"               // Para delegar funcionalidades existentes
 #include <WiFi.h>
+#include <esp_wifi.h>
 #include <esp32-hal-psram.h>
 #include <esp_heap_caps.h>
 #include <freertos/FreeRTOS.h>
@@ -227,18 +229,6 @@ int WiFiModule::classifyDevice(float rssi, float frequency, int channel,
  * Implementa técnicas para reduzir consumo de energia e CPU
  * durante operações prolongadas, mantendo eficácia.
  */
-void WiFiModule::optimizeForLongAttacks() {
-  if (!active_)
-    return;
-
-  // Otimizado: reduzir prioridade de tarefas não críticas
-  // Implementar yield para permitir outras tarefas
-  vTaskDelay(1 / portTICK_PERIOD_MS);
-
-  // Monitorar uso de memória e liberar se necessário
-  // (implementação futura)
-}
-
 /**
  * @brief Implementa técnicas de stealth para reduzir detecção
  *
