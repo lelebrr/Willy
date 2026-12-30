@@ -1,5 +1,6 @@
 #include "cli.h"
 #include "badusb_commands.h"
+#include "ble_commands.h"
 #include "benchmark_commands.h"
 #include "core/sd_functions.h"
 #include "crypto_commands.h"
@@ -65,6 +66,7 @@ void SerialCli::setup() {
   createStorageCommands(&_cli);
   createUtilCommands(&_cli);
   createWifiCommands(&_cli);
+  createBleCommands(&_cli);
 
 #ifdef USB_as_HID
   createBadUsbCommands(&_cli);

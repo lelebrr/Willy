@@ -164,7 +164,13 @@ void advancedBLEAtksMenu() {
              {"Long Range Atk", [=]() { longRangeExtendedAttack(); }},
              {"Pairing MITM", [=]() { pairingMITMSimulator(); }},
              {"Stealth Exfil", [=]() { advertisementStealthExfil(); }},
-             {"Mesh Worm", [=]() { meshWormPropagator(); }},
+             // Mesh Worm promete autopropagacao (malware); nao implementado de
+             // verdade. Marcado [falso]: so mostra aviso, nao executa nada.
+             {"[falso] Mesh Worm",
+              [=]() {
+                displayWarning("Mesh Worm: sem funcao real.\nNao implementado.",
+                               true);
+              }},
              {"Disc Flood", [=]() { directedDisconnectFlood(); }}};
   addOptionToMainMenu();
   loopOptions(options, MENU_TYPE_SUBMENU, "Ataques BLE Avancados");
@@ -1378,8 +1384,8 @@ void meshWormPropagator() {
     pScan->setInterval(100);
     pScan->setWindow(99);
 
-    NimBLEScanResults results =
-        pScan->getResults(config.scan_duration_ms / 1000);
+    // getResults espera milissegundos (NimBLE v2), nao segundos.
+    NimBLEScanResults results = pScan->getResults(config.scan_duration_ms);
     scan_count++;
 
     // Processa resultados
@@ -1499,7 +1505,8 @@ void directedDisconnectFlood() {
 
   NimBLEScan *pScan = NimBLEDevice::getScan();
   pScan->setActiveScan(true);
-  NimBLEScanResults results = pScan->getResults(5);
+  // getResults espera milissegundos (NimBLE v2): 5000ms = 5s, nao 5ms.
+  NimBLEScanResults results = pScan->getResults(5000);
 
   // Lista dispositivos encontrados
   options.clear();

@@ -7,6 +7,7 @@
 #include "modules/ble/ble_ninebot.h"
 #include "modules/ble/ble_spam.h"
 #include "modules/ble/advanced_ble_atks.h"
+#include "modules/ble/gatt_explorer.h"
 #include <globals.h>
 
 void BleMenu::optionsMenu() {
@@ -36,6 +37,7 @@ void BleMenu::optionsMenu() {
 #if !defined(LITE_VERSION)
     options.push_back({"Apresentador", [=]() { PresenterMode(hid_ble, true); }});
     options.push_back({"Escanear Bluetooth", ble_scan});
+    options.push_back({"GATT Explorer", [=]() { gattExplorer(); }});
     options.push_back({"iBeacon", [=]() { ibeacon(); }});
     options.push_back({"Bad BLE", [=]() { ducky_setup(hid_ble, true); }});
     options.push_back({"Teclado Bluetooth", [=]() { ducky_keyboard(hid_ble, true); }});

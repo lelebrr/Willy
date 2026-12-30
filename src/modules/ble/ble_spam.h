@@ -5,6 +5,11 @@
 #include <NimBLEDevice.h>
 #include <NimBLEServer.h>
 #include <NimBLEUtils.h>
+// BLE spam payload protocols, shared so headless callers (e.g. the serial CLI)
+// can trigger a single advertisement burst without the UI loop.
+enum EBLEPayloadType { Microsoft, SourApple, AppleJuice, Samsung, Google };
+void executeSpam(EBLEPayloadType type);
+
 void aj_adv(int ble_choice);
 void spamMenu();
 

@@ -49,6 +49,7 @@ enum class SnifferMode : uint8_t {
 
 extern int num_HS;
 extern int num_EAPOL;
+extern int num_PMKID;
 extern bool isLittleFS;
 extern uint8_t ch;
 

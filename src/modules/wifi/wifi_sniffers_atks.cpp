@@ -4,10 +4,15 @@
  */
 
 #include "advanced_atks.h"
+#include "ArduinoJson.h"
 #include "core/display.h"
 #include "core/mykeyboard.h"
 #include "core/utils.h"
 #include "core/wifi/wifi_common.h"
+#include "esp_netif.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "modules/ethernet/ARPScanner.h"
 #include <Arduino.h>
 #include <esp_wifi.h>
 #include <globals.h>
@@ -21,6 +26,141 @@ extern const uint8_t deauth_frame_default[];
 extern void send_raw_frame(uint8_t *frame, uint16_t len);
 
 //================================================================================
+// CAPTURA REAL — infraestrutura de promiscuous mode compartilhada
+//================================================================================
+// Contadores alimentados pelo callback de promiscuous. Lidos no laço de UI.
+static volatile uint32_t cap_total = 0, cap_beacon = 0, cap_probe = 0,
+                         cap_data = 0, cap_mgmt = 0, cap_deauth = 0;
+static volatile uint32_t ch_pkt[14] = {0};
+static volatile int32_t ch_rssi_sum[14] = {0};
+static volatile uint32_t ch_rssi_n[14] = {0};
+static volatile uint8_t cap_cur_ch = 1;
+
+static void capResetCounters() {
+  cap_total = cap_beacon = cap_probe = cap_data = cap_mgmt = cap_deauth = 0;
+  for (int i = 0; i < 14; i++) {
+    ch_pkt[i] = 0;
+    ch_rssi_sum[i] = 0;
+    ch_rssi_n[i] = 0;
+  }
+}
+
+// Classifica cada frame 802.11 real recebido em promiscuous mode.
+static void classifyCb(void *buf, wifi_promiscuous_pkt_type_t type) {
+  const wifi_promiscuous_pkt_t *p = (const wifi_promiscuous_pkt_t *)buf;
+  if (!p || p->rx_ctrl.sig_len < 1)
+    return;
+  const uint8_t fc0 = p->payload[0];
+  const uint8_t ft = (fc0 & 0x0C) >> 2;
+  const uint8_t st = (fc0 & 0xF0) >> 4;
+  cap_total++;
+  if (ft == 0x00) { // management
+    cap_mgmt++;
+    if (st == 0x08)
+      cap_beacon++;
+    else if (st == 0x04)
+      cap_probe++;
+    else if (st == 0x0C || st == 0x0A)
+      cap_deauth++;
+  } else if (ft == 0x02) {
+    cap_data++;
+  }
+  const uint8_t c = cap_cur_ch;
+  if (c >= 1 && c <= 14) {
+    ch_pkt[c - 1]++;
+    ch_rssi_sum[c - 1] += p->rx_ctrl.rssi;
+    ch_rssi_n[c - 1]++;
+  }
+}
+
+static void capStart(void (*cb)(void *, wifi_promiscuous_pkt_type_t)) {
+  esp_wifi_set_promiscuous(true);
+  esp_wifi_set_promiscuous_rx_cb(cb);
+}
+
+static void capStop() {
+  esp_wifi_set_promiscuous_rx_cb(nullptr);
+  esp_wifi_set_promiscuous(false);
+}
+
+// --- Detecção real de Pwnagotchi ---
+// Pwnagotchis anunciam beacons com MAC de origem de:ad:be:ef:de:ad e um JSON na
+// SSID. O callback copia o payload mais recente; o laço de UI parseia o JSON.
+static volatile uint32_t pwn_seq = 0;
+static uint8_t pwn_sample[200];
+static volatile uint16_t pwn_sample_len = 0;
+static volatile int8_t pwn_sample_rssi = 0;
+static volatile uint8_t pwn_sample_ch = 0;
+static portMUX_TYPE pwn_mux = portMUX_INITIALIZER_UNLOCKED;
+
+static void pwnCb(void *buf, wifi_promiscuous_pkt_type_t type) {
+  const wifi_promiscuous_pkt_t *p = (const wifi_promiscuous_pkt_t *)buf;
+  if (!p)
+    return;
+  int len = p->rx_ctrl.sig_len;
+  if (len < 39)
+    return;
+  const uint8_t *f = p->payload;
+  if (f[0] != 0x80)
+    return; // beacon
+  static const uint8_t pwnMac[6] = {0xde, 0xad, 0xbe, 0xef, 0xde, 0xad};
+  if (memcmp(f + 10, pwnMac, 6) != 0)
+    return;
+  int off = 38;
+  int n = len - off;
+  if (n > (int)sizeof(pwn_sample))
+    n = sizeof(pwn_sample);
+  portENTER_CRITICAL_ISR(&pwn_mux);
+  memcpy(pwn_sample, f + off, n);
+  pwn_sample_len = (uint16_t)n;
+  pwn_sample_rssi = p->rx_ctrl.rssi;
+  pwn_sample_ch = cap_cur_ch;
+  pwn_seq++;
+  portEXIT_CRITICAL_ISR(&pwn_mux);
+}
+
+// --- Captura real de SAE commit (WPA3) ---
+// Frames de autenticação (mgmt subtipo 0x0B) com algoritmo de auth = 3 (SAE).
+static const int SAE_MAX = 8;
+static volatile int sae_count = 0;
+static SAECapture sae_hits[SAE_MAX];
+static portMUX_TYPE sae_mux = portMUX_INITIALIZER_UNLOCKED;
+
+static void saeCb(void *buf, wifi_promiscuous_pkt_type_t type) {
+  const wifi_promiscuous_pkt_t *p = (const wifi_promiscuous_pkt_t *)buf;
+  if (!p)
+    return;
+  int len = p->rx_ctrl.sig_len;
+  if (len < 30)
+    return;
+  const uint8_t *f = p->payload;
+  const uint8_t ft = (f[0] & 0x0C) >> 2;
+  const uint8_t st = (f[0] & 0xF0) >> 4;
+  if (ft != 0x00 || st != 0x0B)
+    return; // authentication frame
+  // Auth body after 24-byte MAC header: auth algorithm (2 bytes, LE).
+  const uint16_t authAlg = f[24] | (f[25] << 8);
+  if (authAlg != 3)
+    return; // 3 = SAE
+  portENTER_CRITICAL_ISR(&sae_mux);
+  if (sae_count < SAE_MAX) {
+    SAECapture &c = sae_hits[sae_count];
+    memcpy(c.client_mac, f + 10, 6); // addr2 = sender
+    memcpy(c.ap_mac, f + 16, 6);     // addr3 = BSSID
+    int body = len - 24;
+    if (body < 0)
+      body = 0;
+    if (body > (int)sizeof(c.commit))
+      body = sizeof(c.commit);
+    memcpy(c.commit, f + 24, body);
+    c.commit_len = (uint8_t)(body > 255 ? 255 : body);
+    c.timestamp = millis();
+    sae_count++;
+  }
+  portEXIT_CRITICAL_ISR(&sae_mux);
+}
+
+//================================================================================
 // WIFI SNIFFERS ADICIONAIS
 //================================================================================
 
@@ -32,47 +172,37 @@ void channelAnalyzer() {
   if (!initAdvancedAttackMode())
     return;
 
-  // Análise de cada canal
-  std::vector<ChannelInfo> channels;
-  for (int ch = 1; ch <= 11; ch++) {
-    ChannelInfo info;
-    info.channel = ch;
-    info.packet_count = 0;
-    info.noise_level = 0;
-    info.ap_count = 0;
-    info.client_count = 0;
-    channels.push_back(info);
-  }
-
   attack_running = true;
   uint32_t last_update = millis();
   int current_ch = 1;
 
+  // Captura real: conta pacotes 802.11 por canal e mede o RSSI médio enquanto
+  // percorre os canais, pousando ~300ms em cada um.
+  capResetCounters();
+  capStart(classifyCb);
+  uint32_t dwell_start = millis();
+
   while (attack_running) {
-    // Muda de canal
+    cap_cur_ch = (uint8_t)current_ch;
     esp_wifi_set_channel(current_ch, WIFI_SECOND_CHAN_NONE);
 
-    // Scan neste canal
-    int nets = WiFi.scanNetworks(false, true, false, 100, current_ch);
-    channels[current_ch - 1].ap_count = nets;
-    channels[current_ch - 1].channel = current_ch;
+    // Pousa neste canal ~300ms acumulando pacotes reais.
+    if (millis() - dwell_start > 300) {
+      current_ch = (current_ch % 11) + 1;
+      dwell_start = millis();
+    }
 
-    // Simula contagem de pacotes
-    channels[current_ch - 1].packet_count += random(10, 100);
-    channels[current_ch - 1].noise_level = random(-90, -30);
-
-    // Atualiza display
     if (millis() - last_update > 500) {
       drawMainBorderWithTitle("Channel Analyzer");
       tft.setTextColor(willyConfig.priColor);
       padprintln("");
 
-      // Mostra canais mais ocupados
       for (int i = 0; i < 11; i++) {
-        if (channels[i].ap_count > 0) {
+        if (ch_pkt[i] > 0) {
+          int avg = ch_rssi_n[i] ? (ch_rssi_sum[i] / (int)ch_rssi_n[i]) : 0;
           String line = "Ch" + String(i + 1) + ": ";
-          line += String(channels[i].ap_count) + " APs";
-          line += " | " + String(channels[i].noise_level) + "dBm";
+          line += String(ch_pkt[i]) + " pkts";
+          line += " | " + String(avg) + "dBm";
           padprintln(line);
         }
       }
@@ -83,13 +213,12 @@ void channelAnalyzer() {
       last_update = millis();
     }
 
-    current_ch = (current_ch % 11) + 1;
-
     if (check(EscPress))
       attack_running = false;
-    vTaskDelay(100 / portTICK_PERIOD_MS);
+    vTaskDelay(20 / portTICK_PERIOD_MS);
   }
 
+  capStop();
   deinitAdvancedAttackMode();
   returnToMenu = true;
 }
@@ -135,37 +264,41 @@ void packetCounter() {
   padprintln("");
   padprintln("Contando pacotes em tempo real...");
 
-  uint32_t total_packets = 0;
-  uint32_t beacon_count = 0;
-  uint32_t probe_count = 0;
-  uint32_t data_count = 0;
-  uint32_t mgmt_count = 0;
   uint32_t last_update = millis();
+  uint32_t start = millis();
+  int current_ch = 1;
+  uint32_t dwell_start = millis();
+
+  // Captura real via promiscuous mode, percorrendo os canais.
+  capResetCounters();
+  capStart(classifyCb);
 
   attack_running = true;
 
   while (attack_running) {
-    // Simula contagem (na implementação real seria via promiscuous mode)
-    total_packets += random(50, 200);
-    beacon_count += random(10, 50);
-    probe_count += random(5, 30);
-    data_count += random(30, 100);
-    mgmt_count += random(5, 20);
+    cap_cur_ch = (uint8_t)current_ch;
+    esp_wifi_set_channel(current_ch, WIFI_SECOND_CHAN_NONE);
+    if (millis() - dwell_start > 300) {
+      current_ch = (current_ch % 11) + 1;
+      dwell_start = millis();
+    }
 
     if (millis() - last_update > 1000) {
+      uint32_t elapsed = (millis() - start) / 1000;
+      if (elapsed == 0)
+        elapsed = 1;
       drawMainBorderWithTitle("Packet Counter");
       tft.setTextColor(willyConfig.priColor);
       padprintln("");
-      padprintln("Total: " + String(total_packets));
+      padprintln("Total: " + String(cap_total));
       padprintln("");
-      padprintln("Beacons: " + String(beacon_count));
-      padprintln("Probes: " + String(probe_count));
-      padprintln("Data: " + String(data_count));
-      padprintln("Mgmt: " + String(mgmt_count));
+      padprintln("Beacons: " + String(cap_beacon));
+      padprintln("Probes: " + String(cap_probe));
+      padprintln("Data: " + String(cap_data));
+      padprintln("Mgmt: " + String(cap_mgmt));
+      padprintln("Deauth: " + String(cap_deauth));
       padprintln("");
-      padprintln("Taxa: ~" +
-                 String((uint32_t)((total_packets * 1000) / (millis() + 1))) +
-                 " pkt/s");
+      padprintln("Taxa: ~" + String(cap_total / elapsed) + " pkt/s");
       padprintln("");
       padprintln("ESC para sair");
       last_update = millis();
@@ -173,9 +306,10 @@ void packetCounter() {
 
     if (check(EscPress))
       attack_running = false;
-    vTaskDelay(50 / portTICK_PERIOD_MS);
+    vTaskDelay(20 / portTICK_PERIOD_MS);
   }
 
+  capStop();
   deinitAdvancedAttackMode();
   returnToMenu = true;
 }
@@ -189,43 +323,69 @@ void detectPwnagotchi() {
   padprintln("Procurando Pwnagotchis...");
   padprintln("Monitorando todos canais");
 
-  std::vector<PwnagotchiInfo> detected;
+  // Identidades já vistas (dedup) e um resumo por identidade para exibir.
+  struct PwnSeen {
+    String identity;
+    int8_t rssi;
+    uint8_t channel;
+  };
+  std::vector<PwnSeen> detected;
   attack_running = true;
   int current_ch = 1;
   uint32_t last_update = millis();
+  uint32_t dwell_start = millis();
+  uint32_t seen_seq = 0;
 
-  // MACs conhecidos de Pwnagotchi (prefixos comuns)
-  const uint8_t pwnagotchi_prefixes[][3] = {
-      {0xDE, 0xAD, 0xBE}, // Comum em Pwnagotchi
-      {0xBE, 0xEF, 0xCA}, // Outro prefixo
-  };
-  (void)pwnagotchi_prefixes;
+  // Captura real: beacons de Pwnagotchi (MAC de origem de:ad:be:ef:de:ad).
+  pwn_seq = 0;
+  capStart(pwnCb);
 
   while (attack_running) {
+    cap_cur_ch = (uint8_t)current_ch;
     esp_wifi_set_channel(current_ch, WIFI_SECOND_CHAN_NONE);
+    if (millis() - dwell_start > 300) {
+      current_ch = (current_ch % 11) + 1;
+      dwell_start = millis();
+    }
 
-    // Simula detecção (implementação real via promiscuous callback)
-    if (random(0, 1000) < 5) {
-      PwnagotchiInfo pwn;
-      generateRandomMac(pwn.mac);
-      pwn.mac[0] = 0xDE;
-      pwn.mac[1] = 0xAD;
-      pwn.mac[2] = 0xBE;
-      pwn.channel = current_ch;
-      pwn.rssi = random(-80, -40);
-      pwn.identity = "pwnagotchi_" + String(random(1000, 9999));
-      pwn.last_seen = millis();
+    // Novo beacon de Pwnagotchi? Parseia o JSON fora do callback.
+    if (pwn_seq != seen_seq) {
+      uint8_t sample[200];
+      uint16_t n;
+      int8_t rssi;
+      uint8_t chn;
+      portENTER_CRITICAL(&pwn_mux);
+      n = pwn_sample_len;
+      memcpy(sample, pwn_sample, n);
+      rssi = pwn_sample_rssi;
+      chn = pwn_sample_ch;
+      seen_seq = pwn_seq;
+      portEXIT_CRITICAL(&pwn_mux);
 
-      // Verifica se já existe
+      String essid;
+      for (int i = 0; i < n; i++)
+        if (sample[i] >= 32 && sample[i] < 127)
+          essid += (char)sample[i];
+
+      String identity = "pwnagotchi";
+      JsonDocument doc;
+      if (deserializeJson(doc, essid) == DeserializationError::Ok) {
+        if (doc["name"].is<const char *>())
+          identity = doc["name"].as<String>();
+        else if (doc["identity"].is<const char *>())
+          identity = doc["identity"].as<String>();
+      }
+
       bool exists = false;
-      for (const auto &p : detected) {
-        if (memcmp(p.mac, pwn.mac, 6) == 0) {
+      for (auto &d : detected)
+        if (d.identity == identity) {
+          d.rssi = rssi;
+          d.channel = chn;
           exists = true;
           break;
         }
-      }
       if (!exists)
-        detected.push_back(pwn);
+        detected.push_back({identity, rssi, chn});
     }
 
     if (millis() - last_update > 500) {
@@ -237,9 +397,8 @@ void detectPwnagotchi() {
 
       for (const auto &pwn : detected) {
         tft.setTextColor(TFT_RED);
-        padprintln(pwn.identity);
+        padprintln(pwn.identity.substring(0, 20));
         tft.setTextColor(willyConfig.priColor);
-        padprintln("  MAC: " + macToString(pwn.mac));
         padprintln("  Ch: " + String(pwn.channel) +
                    " RSSI: " + String(pwn.rssi));
       }
@@ -250,12 +409,12 @@ void detectPwnagotchi() {
       last_update = millis();
     }
 
-    current_ch = (current_ch % 11) + 1;
     if (check(EscPress))
       attack_running = false;
-    vTaskDelay(100 / portTICK_PERIOD_MS);
+    vTaskDelay(20 / portTICK_PERIOD_MS);
   }
 
+  capStop();
   deinitAdvancedAttackMode();
   returnToMenu = true;
 }
@@ -317,49 +476,57 @@ void saeCommitCapture() {
   padprintln("");
   padprintln("Aguardando handshakes");
 
-  std::vector<SAECapture> captures;
   attack_running = true;
   uint32_t last_update = millis();
+  int current_ch = 1;
+  uint32_t dwell_start = millis();
+
+  // Captura real: frames de autenticação SAE (WPA3) via promiscuous.
+  portENTER_CRITICAL(&sae_mux);
+  sae_count = 0;
+  portEXIT_CRITICAL(&sae_mux);
+  capStart(saeCb);
 
   while (attack_running) {
-    // Simula captura de SAE commit (implementação real via promiscuous)
-    if (random(0, 5000) < 2) {
-      SAECapture cap;
-      generateRandomMac(cap.client_mac);
-      generateRandomMac(cap.ap_mac);
-      cap.commit_len = 64;
-      for (int i = 0; i < 64; i++) {
-        cap.commit[i] = random(0, 255);
-      }
-      cap.timestamp = millis();
-      captures.push_back(cap);
+    cap_cur_ch = (uint8_t)current_ch;
+    esp_wifi_set_channel(current_ch, WIFI_SECOND_CHAN_NONE);
+    if (millis() - dwell_start > 300) {
+      current_ch = (current_ch % 11) + 1;
+      dwell_start = millis();
     }
 
     if (millis() - last_update > 500) {
+      int count;
+      SAECapture last;
+      portENTER_CRITICAL(&sae_mux);
+      count = sae_count;
+      if (count > 0)
+        last = sae_hits[count - 1];
+      portEXIT_CRITICAL(&sae_mux);
+
       drawMainBorderWithTitle("SAE Commit Capture");
       tft.setTextColor(willyConfig.priColor);
       padprintln("");
-      padprintln("Commits capturados: " + String(captures.size()));
+      padprintln("Commits capturados: " + String(count));
       padprintln("");
-
-      if (!captures.empty()) {
-        const auto &last = captures.back();
+      if (count > 0) {
         padprintln("Ultimo commit:");
         padprintln("Cliente: " + macToString(last.client_mac));
         padprintln("AP: " + macToString(last.ap_mac));
         padprintln("Len: " + String(last.commit_len));
       }
-
       padprintln("");
+      padprintln("Canal: " + String(current_ch));
       padprintln("ESC para sair");
       last_update = millis();
     }
 
     if (check(EscPress))
       attack_running = false;
-    vTaskDelay(50 / portTICK_PERIOD_MS);
+    vTaskDelay(20 / portTICK_PERIOD_MS);
   }
 
+  capStop();
   deinitAdvancedAttackMode();
   returnToMenu = true;
 }
@@ -440,56 +607,23 @@ void pingScan() {
 void arpScan() {
   drawMainBorderWithTitle("ARP Scan");
   padprintln("");
-  padprintln("Conecte-se a uma rede primeiro");
 
   if (WiFi.status() != WL_CONNECTED) {
-    displayError("Nao conectado");
+    displayError("Conecte-se a uma rede primeiro", true);
     returnToMenu = true;
     return;
   }
 
-  IPAddress gateway = WiFi.gatewayIP();
-  std::vector<String> hosts;
-
-  drawMainBorderWithTitle("ARP Scan");
-  padprintln("");
-  padprintln("Gateway: " + gateway.toString());
-  padprintln("Enviando ARP requests...");
-
-  attack_running = true;
-  uint32_t last_update = millis();
-
-  for (int i = 1; i < 255 && attack_running; i++) {
-    // Simula ARP scan (implementação real requer raw sockets)
-    if (random(0, 100) < 30) {
-      IPAddress host(gateway[0], gateway[1], gateway[2], i);
-      hosts.push_back(host.toString());
-    }
-
-    if (millis() - last_update > 300) {
-      drawMainBorderWithTitle("ARP Scan");
-      padprintln("");
-      padprintln("Progresso: " + String(i) + "/254");
-      padprintln("Hosts: " + String(hosts.size()));
-      padprintln("");
-      padprintln("ESC para parar");
-      last_update = millis();
-    }
-
-    if (check(EscPress))
-      attack_running = false;
-    vTaskDelay(20 / portTICK_PERIOD_MS);
+  // Varredura ARP real sobre a interface WiFi STA, reaproveitando o ARPScanner
+  // já usado em "Escanear Hosts". Sem dados simulados.
+  esp_netif_t *netif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+  if (netif == nullptr) {
+    displayError("Falha ao obter interface WiFi", true);
+    returnToMenu = true;
+    return;
   }
 
-  drawMainBorderWithTitle("ARP Scan");
-  padprintln("");
-  padprintln("Completo! Hosts: " + String(hosts.size()));
-  for (const auto &h : hosts)
-    padprintln(h);
-  padprintln("ESC para sair");
-
-  while (!check(EscPress))
-    vTaskDelay(100 / portTICK_PERIOD_MS);
+  ARPScanner{netif};
   returnToMenu = true;
 }
 

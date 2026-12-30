@@ -36,7 +36,7 @@ struct Station {
     bool selected;
 };
 
-enum EBLEPayloadType { Microsoft, SourApple, AppleJuice, Samsung, Google };
+// EBLEPayloadType is declared in ble_spam.h so headless callers can reuse it.
 
 const uint8_t IOS1[] = {
     0x02, 0x0e, 0x0a, 0x0f, 0x13, 0x14, 0x03, 0x0b,
