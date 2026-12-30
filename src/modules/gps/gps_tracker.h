@@ -36,7 +36,7 @@ private:
   double distance = 0;
   String filename = "";
   TinyGPSPlus gps;
-  HardwareSerial GPSserial;
+  HardwareSerial GPSserial = HardwareSerial(2); // UART2 for GPS
   int gpsCoordCount = 0;
   bool rxPinReleased = false;
 

@@ -61,7 +61,7 @@ void IrRead::setup() {
   displayWarning("ATIVE A CHAVE IR!", true);
 #endif
   // Checks if irRx pin is properly set
-  const std::vector<std::pair<String, int>> pins = IR_RX_PINS;
+  const std::vector<std::pair<String, int>> pins = {IR_RX_PINS};
   int count = 0;
   for (auto pin : pins) {
     if (pin.second == willyConfigPins.irRx)

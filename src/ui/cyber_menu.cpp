@@ -393,7 +393,8 @@ void setup_cyber_menu(lv_obj_t *menu) {
                       (void *)LV_SYMBOL_RIGHT);
 
   for (int i = 0; i < 12; i++) {
-    lv_obj_t *tile = lv_tileview_add_tile(tv, i, 0, LV_DIR_LEFT | LV_DIR_RIGHT);
+    lv_obj_t *tile =
+        lv_tileview_add_tile(tv, i, 0, (lv_dir_t)(LV_DIR_LEFT | LV_DIR_RIGHT));
     lv_obj_set_style_bg_opa(tile, 0, 0);
 
     // Primary/secondary theme colors

@@ -8,7 +8,7 @@
 
 namespace {
 
-enum St { PENDING, OKk, FAILk, SKIPk };
+enum St { PENDINGk, OKk, FAILk, SKIPk };
 struct Item {
   const char *name;
   St st;
@@ -101,12 +101,12 @@ const char *markFor(St s) {
 void willyRunSelfCheck() {
   const int N = 11;
   Item items[N] = {
-      {"TFT ILI9341", PENDING},  {"Touch XPT2046", PENDING},
-      {"PSRAM", PENDING},        {"LittleFS", PENDING},
-      {"SD 128GB", PENDING},     {"PN532 (I2C)", PENDING},
-      {"DS3231 RTC", PENDING},   {"CC1101 433", PENDING},
-      {"nRF24 #1", PENDING},     {"nRF24 #2", PENDING},
-      {"GPS NEO-6M", PENDING},
+      {"TFT ILI9341", PENDINGk},  {"Touch XPT2046", PENDINGk},
+      {"PSRAM", PENDINGk},        {"LittleFS", PENDINGk},
+      {"SD 128GB", PENDINGk},     {"PN532 (I2C)", PENDINGk},
+      {"DS3231 RTC", PENDINGk},   {"CC1101 433", PENDINGk},
+      {"nRF24 #1", PENDINGk},     {"nRF24 #2", PENDINGk},
+      {"GPS NEO-6M", PENDINGk},
   };
 
   Wire.begin(GROVE_SDA, GROVE_SCL);
