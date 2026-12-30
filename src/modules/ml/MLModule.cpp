@@ -46,10 +46,6 @@ void MLModule::process() {
 
 bool MLModule::isActive() const { return _active; }
 
-int MLModule::getPriority() const {
-  return 50; // Prioridade média
-}
-
 bool MLModule::executeCommand(const String &command, JsonDocument &result) {
   // Implementação simples - apenas log por enquanto
   Serial.printf("[ML] Comando recebido: %s\n", command.c_str());
@@ -58,86 +54,7 @@ bool MLModule::executeCommand(const String &command, JsonDocument &result) {
   return true;
 }
 
-void MLModule::handleCommand(const std::string &command,
-                             const std::vector<std::string> &args) {
-  if (command == "ml_train") {
-    if (trainModels()) {
-      Serial.println("[ML] Modelos treinados com sucesso");
-      if (_view)
-        _view->showMessage("Modelos treinados com sucesso");
-    } else {
-      Serial.println("[ML] Falha no treinamento dos modelos");
-      if (_view)
-        _view->showMessage("Erro no treinamento");
-    }
-  } else if (command == "ml_save") {
-    if (saveModels()) {
-      Serial.println("[ML] Modelos salvos com sucesso");
-      if (_view)
-        _view->showMessage("Modelos salvos");
-    } else {
-      Serial.println("[ML] Falha ao salvar modelos");
-      if (_view)
-        _view->showMessage("Erro ao salvar");
-    }
-  } else if (command == "ml_load") {
-    if (loadModels()) {
-      Serial.println("[ML] Modelos carregados com sucesso");
-      if (_view)
-        _view->showMessage("Modelos carregados");
-    } else {
-      Serial.println("[ML] Falha ao carregar modelos");
-      if (_view)
-        _view->showMessage("Erro ao carregar");
-    }
-  } else if (command == "ml_stats") {
-    auto stats = getModelStats();
-    std::string msg = "Estatísticas ML:\n";
-    msg += "Pontos treinamento: " +
-           std::to_string(static_cast<int>(stats["training_points"])) + "\n";
-    msg += "Acurácia estimada: " + std::to_string(stats["estimated_accuracy"]) +
-           "\n";
-    if (_view)
-      _view->showMessage(msg);
-  } else if (command == "ml_classify_wifi") {
-    // Exemplo: ml_classify_wifi rssi freq channel
-    if (args.size() >= 3) {
-      std::vector<float> features = {
-          std::stof(args[0]), // RSSI
-          std::stof(args[1]), // Frequência
-          std::stof(args[2])  // Canal
-      };
-      auto result = classifyWiFiDevice(features);
-      std::string msg = "Classificação WiFi: " +
-                        std::to_string(static_cast<int>(result.predictedType)) +
-                        " (confiança: " + std::to_string(result.confidence) +
-                        ")";
-      if (_view)
-        _view->showMessage(msg);
-    }
-  } else if (command == "ml_classify_rf") {
-    // Exemplo: ml_classify_rf freq duration amplitude
-    if (args.size() >= 3) {
-      std::vector<float> features = {
-          std::stof(args[0]), // Frequência
-          std::stof(args[1]), // Duração
-          std::stof(args[2])  // Amplitude
-      };
-      auto result = classifyRFSignal(features);
-      std::string msg = "Classificação RF: " +
-                        std::to_string(static_cast<int>(result.predictedType)) +
-                        " (confiança: " + std::to_string(result.confidence) +
-                        ")";
-      if (_view)
-        _view->showMessage(msg);
-    }
-  } else {
-    if (_view)
-      _view->showMessage("Comando ML desconhecido: " + command);
-  }
-}
-
-std::string MLModule::getDescription() const {
+String MLModule::getDescription() const {
   return "Módulo de Machine Learning para detecção de padrões em dispositivos "
          "WiFi, RF e RFID";
 }

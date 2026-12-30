@@ -120,6 +120,9 @@ public:
         : predictedType(UNKNOWN_DEVICE), confidence(0.0f), probabilityCount(0) {
     }
 
+    ClassificationResult(DeviceType t, float c)
+        : predictedType(t), confidence(c), probabilityCount(0) {}
+
     /**
      * @brief Valida o resultado
      * @return true se válido
@@ -142,6 +145,9 @@ public:
      * @brief Construtor padrão
      */
     AnomalyResult() : isAnomaly(false), score(0.0f) {}
+
+    AnomalyResult(bool a, float s, std::string r)
+        : isAnomaly(a), score(s), reason(r) {}
 
     /**
      * @brief Valida o resultado
@@ -171,7 +177,7 @@ public:
   void deinit() override;
   void process() override;
   String getName() const override { return "ML"; }
-  bool isActive() const override { return true; }
+  bool isActive() const override;
   int getPriority() const override { return 50; }
   bool executeCommand(const String &command, JsonDocument &result) override;
   String getDescription() const;
