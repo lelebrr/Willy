@@ -113,6 +113,7 @@ private:
   PluginRegistry &operator=(const PluginRegistry &) = delete;
 
   // Membros privados
+  static PluginRegistry *instance_; ///< Instância singleton
   std::map<String, PluginFactory> factories_; ///< Fábricas registradas
 };
 

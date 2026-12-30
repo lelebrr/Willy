@@ -215,6 +215,7 @@ private:
   // Membros privados
   std::map<String, std::unique_ptr<IPlugin>>
       loadedPlugins_;        ///< Plugins carregados
+  static PluginManager *instance_; ///< Instância singleton
   bool initialized_ = false; ///< Flag de inicialização
 };
 

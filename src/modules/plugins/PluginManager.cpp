@@ -2,6 +2,7 @@
 #include "../../core/SecurityUtils.h"
 #include "../../core/advanced_logger.h"
 #include "IPlugin.h"
+#include "PluginRegistry.h"
 #include <ArduinoJson.h>
 #include <SD.h>
 #include <LittleFS.h>
@@ -82,10 +83,10 @@ public:
 
   String getName() const override { return name_; }
   String getVersion() const override {
-    return config_.containsKey("version") ? config_["version"] : "1.0.0";
+    return config_.containsKey("version") ? config_["version"].as<String>() : String("1.0.0");
   }
   String getDescription() const override {
-    return config_.containsKey("description") ? config_["description"] : "";
+    return config_.containsKey("description") ? config_["description"].as<String>() : String("");
   }
   bool isActive() const override { return active_; }
 
@@ -389,7 +390,6 @@ bool PluginManager::validatePlugin(IPlugin *plugin,
   }
 
   // Verificações básicas de segurança
-  SecurityUtils &security = SecurityUtils::getInstance();
 
   // Verificar assinatura se presente
   if (config.containsKey("signature")) {
@@ -416,7 +416,7 @@ bool PluginManager::validatePlugin(IPlugin *plugin,
 
   // Verificar permissões
   if (config.containsKey("permissions")) {
-    JsonArray permissions = config["permissions"];
+    JsonArrayConst permissions = config["permissions"].as<JsonArrayConst>();
     // Lista de permissões válidas do sistema
     const char *validPermissions[] = {
       "sd_read", "sd_write", "wifi_scan", "wifi_connect",
@@ -426,7 +426,7 @@ bool PluginManager::validatePlugin(IPlugin *plugin,
     };
     size_t validCount = sizeof(validPermissions) / sizeof(validPermissions[0]);
 
-    for (JsonVariant perm : permissions) {
+    for (JsonVariantConst perm : permissions) {
       String permission = perm.as<String>();
       bool permissionValid = false;
       for (size_t i = 0; i < validCount; i++) {

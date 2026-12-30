@@ -3,6 +3,31 @@
 
 #include <Arduino.h>
 #include <ArduinoJson.h>
+#include <cstdarg>
+
+// Shims de log usados pelo subsistema de plugins (PluginManager/PluginRegistry).
+// Aceitam tanto o estilo printf quanto uma String concatenada.
+inline void plugin_log_(const char *lvl, const char *fmt, va_list ap) {
+  char buf[192];
+  vsnprintf(buf, sizeof(buf), fmt, ap);
+  Serial.printf("[%s] %s\n", lvl, buf);
+}
+inline void logInfo(const char *fmt, ...) {
+  va_list ap; va_start(ap, fmt); plugin_log_("INFO", fmt, ap); va_end(ap);
+}
+inline void logInfo(const String &m) { Serial.printf("[INFO] %s\n", m.c_str()); }
+inline void logError(const char *fmt, ...) {
+  va_list ap; va_start(ap, fmt); plugin_log_("ERROR", fmt, ap); va_end(ap);
+}
+inline void logError(const String &m) { Serial.printf("[ERROR] %s\n", m.c_str()); }
+inline void logWarning(const char *fmt, ...) {
+  va_list ap; va_start(ap, fmt); plugin_log_("WARN", fmt, ap); va_end(ap);
+}
+inline void logWarning(const String &m) { Serial.printf("[WARN] %s\n", m.c_str()); }
+inline void logDebug(const char *fmt, ...) {
+  va_list ap; va_start(ap, fmt); plugin_log_("DEBUG", fmt, ap); va_end(ap);
+}
+inline void logDebug(const String &m) { Serial.printf("[DEBUG] %s\n", m.c_str()); }
 
 /**
  * @brief Interface base para todos os plugins do sistema Willy Firmware

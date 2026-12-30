@@ -18,7 +18,6 @@
 #include "karma_attack.h"
 #include "sniffer.h" // Channel list
 #include <Arduino.h>
-#include <TimeLib.h>
 #include <globals.h>
 #if defined(ESP32)
 #include "FS.h"
