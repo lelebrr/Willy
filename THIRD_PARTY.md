@@ -175,7 +175,7 @@ authors under the original license; only the fork host differs.
   <https://github.com/ESP32Async/AsyncTCP>,
   <https://github.com/ESP32Async/ESPAsyncWebServer>
 - **FastLED** (`3.10.3`, MIT) — <https://github.com/FastLED/FastLED>
-- **RadioLib** (`jgromes`, `7.4.0`, MIT) — <https://github.com/jgromes/RadioLib>
+- **RadioLib** (`jgromes`, `8.0.0`, MIT) — <https://github.com/jgromes/RadioLib>
 
 ## Vendored libraries (`lib/`)
 

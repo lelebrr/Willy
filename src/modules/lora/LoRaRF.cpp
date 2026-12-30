@@ -25,11 +25,6 @@ std::vector<String> messages;
 int scrollOffset = 0;
 const int maxMessages = 19;
 
-#define spreadingFactor 9
-#define SignalBandwidth 31.25E3
-#define codingRateDenominator 8
-#define preambleLength 8
-
 int contentWidth = tftWidth - 20;
 int yStart = 35;
 int yPos = yStart;
@@ -139,39 +134,29 @@ bool startLoraRadio(float bandMHz) {
   loraModule =
       new Module(getLoraCsPin(), irqPin, getLoraResetPin(), busyPin, *loraSpi);
 
+  // RadioLib 8: frequency and bandwidth are integers in Hz
+  ConfigLoRa_t config;
+  config.frequency = RADIOLIB_UNIT_MEGA_FLT(bandMHz);
+  config.bandwidth = 31250;
+  config.spreadingFactor = 9;
+  config.codingRate = 8;
+  config.preambleLength = 8;
+
   int state = RADIOLIB_ERR_NONE;
   if (loraRadioVariant == LoRaRadioVariant::SX1276) {
     lora1276 = new SX1276(loraModule);
-    state = lora1276->begin(bandMHz);
+    state = lora1276->begin(config);
     if (state == RADIOLIB_ERR_NONE) {
-      lora1276->setDio0Action(onLoraPacket, CHANGE);
-    }
-    if (state == RADIOLIB_ERR_NONE)
-      state = lora1276->setSpreadingFactor(spreadingFactor);
-    if (state == RADIOLIB_ERR_NONE)
-      state = lora1276->setBandwidth(SignalBandwidth / 1000.0);
-    if (state == RADIOLIB_ERR_NONE)
-      state = lora1276->setCodingRate(codingRateDenominator);
-    if (state == RADIOLIB_ERR_NONE)
-      state = lora1276->setPreambleLength(preambleLength);
-    if (state == RADIOLIB_ERR_NONE)
+      lora1276->setIrqAction(onLoraPacket);
       state = lora1276->startReceive();
+    }
   } else {
     lora1262 = new SX1262(loraModule);
-    state = lora1262->begin(bandMHz);
+    state = lora1262->begin(config);
     if (state == RADIOLIB_ERR_NONE) {
-      lora1262->setDio1Action(onLoraPacket);
-    }
-    if (state == RADIOLIB_ERR_NONE)
-      state = lora1262->setSpreadingFactor(spreadingFactor);
-    if (state == RADIOLIB_ERR_NONE)
-      state = lora1262->setBandwidth(SignalBandwidth / 1000.0);
-    if (state == RADIOLIB_ERR_NONE)
-      state = lora1262->setCodingRate(codingRateDenominator);
-    if (state == RADIOLIB_ERR_NONE)
-      state = lora1262->setPreambleLength(preambleLength);
-    if (state == RADIOLIB_ERR_NONE)
+      lora1262->setIrqAction(onLoraPacket);
       state = lora1262->startReceive();
+    }
   }
 
   if (state != RADIOLIB_ERR_NONE) {

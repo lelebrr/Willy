@@ -34,30 +34,29 @@ try:
         elif mcu=="esp32p4":
             """Do nothing"""
         else:
+            # Unified Xtensa toolchain (esp32/esp32s2/esp32s3) is "esp-elf", not per-mcu.
             env.Execute(
-                "pio pkg exec -p toolchain-xtensa-%s -- xtensa-%s-elf-objcopy  --weaken-symbol=ieee80211_raw_frame_sanity_check %s %s"
-                % (mcu, mcu, original_file, patched_file)
+                "pio pkg exec -p toolchain-xtensa-esp-elf -- xtensa-esp-elf-objcopy --weaken-symbol=ieee80211_raw_frame_sanity_check %s %s"
+                % (original_file, patched_file)
             )
 
-        if isfile("%s.old" % (original_file)):
-            remove("%s.old" % (original_file))
-
-        if isfile(original_file):
-            rename(original_file, "%s.old" % (original_file))
-        else:
-            print("Patch: Original file not found")
-
+        # Only swap in and mark as patched if objcopy actually produced the file;
+        # otherwise leave the original lib in place so the link still works and
+        # the next build retries (instead of being skipped by a false marker).
         if isfile(patched_file):
+            if isfile("%s.old" % (original_file)):
+                remove("%s.old" % (original_file))
+            if isfile(original_file):
+                rename(original_file, "%s.old" % (original_file))
             rename(patched_file, original_file)
-        else:
-            print("Patch: Patched file not found")
 
+            def _touch(path):
+                with open(path, "w") as fp:
+                    fp.write("")
 
-        def _touch(path):
-            with open(path, "w") as fp:
-                fp.write("")
-
-        env.Execute(lambda *args, **kwargs: _touch(patchflag_path))
+            env.Execute(lambda *args, **kwargs: _touch(patchflag_path))
+        elif mcu != "esp32p4":
+            print("Patch: Patched file not produced; leaving libnet80211.a untouched")
 except Exception as e:
     print(f"Warning: Patch script failed - {e}")
 

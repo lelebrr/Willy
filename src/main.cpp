@@ -1,5 +1,4 @@
 #include "core/main_menu.h"
-#include <Adafruit_NeoPixel.h>
 #include <Arduino.h>
 #include <HardwareSerial.h>
 #include <globals.h>
@@ -51,8 +50,6 @@ io_expander ioExpander;
 WillyConfig willyConfig;
 WillyConfigPins willyConfigPins;
 
-Adafruit_NeoPixel pixels =
-    Adafruit_NeoPixel(LED_COUNT, RGB_LED, NEO_GRB + NEO_KHZ800);
 
 SerialCli serialCli;
 WillyUSBSerial usbSerial(&Serial);
@@ -184,13 +181,19 @@ void begin_storage() {
   if (!LittleFS.begin(true)) {
     LittleFS.format(), LittleFS.begin();
   }
-  // SD card disabled during boot — SD shares TFT SPI bus and
-  // failed mount attempts corrupt SPI state, breaking touch.
-  // SD will be mounted on-demand when user accesses SD features.
   bool checkFS = false;
-  Serial.println("[SD] SD card skipped at boot (shares SPI with touch)");
   willyConfig.fromFile(checkFS);
   willyConfigPins.fromFile(checkFS);
+  // Fixed microSD: check at boot whether the card is connected (after pin
+  // config is loaded). SD shares the TFT SPI bus, so this runs before
+  // setup_touch(), which re-initializes the bus afterwards; setupSdCard()
+  // drives all shared CS lines HIGH before probing to protect that bus.
+  // shortcut: SPI-bus sharing with touch is handled here but unverified on the
+  // real board; if touch misbehaves, remove this setupSdCard() call.
+  if (setupSdCard())
+    Serial.println("[SD] Cartao SD detectado e montado no boot");
+  else
+    Serial.println("[SD] Cartao SD NAO detectado no boot");
 }
 
 /*********************************************************************
@@ -573,9 +576,8 @@ void init_clock() {
  **  Led initialisation
  *********************************************************************/
 void init_led() {
-#ifdef HAS_RGB_LED
-  pixels.begin();
-#endif
+  // LED RGB é controlado pelo FastLED (ver led_control.cpp / beginLed()).
+  // A antiga init via Adafruit_NeoPixel era redundante (nunca chamava show()).
 }
 
 /*********************************************************************
