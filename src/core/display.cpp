@@ -475,13 +475,277 @@ void displayTextLine(String txt, bool waitKeyPress) {
   }
 }
 
-// Função loopOptions completa
-int loopOptions(std::vector<Option> &options, uint8_t menuType,
-                const char *subText, int index, bool interpreter) {
-  // Implementação básica - apenas retorna o índice selecionado
-  // Esta função é complexa e pode precisar de implementação específica
-  // baseada no código do menu principal
-  return index;
+// Navegação dos menus (loopOptions, drawOptions, drawSubmenu)
+int loopOptions(
+    std::vector<Option> &options, uint8_t menuType, const char *subText, int index, bool interpreter
+) {
+    if (options.empty()) return -1;
+    if (!subText) subText = "";
+    Opt_Coord coord;
+    bool redraw = true;
+    bool exit = false;
+    int menuSize = options.size();
+    int devModeCounter = 0;
+    static unsigned long _clock_bat_timer = millis();
+    if (options.size() > MAX_MENU_SIZE) { menuSize = MAX_MENU_SIZE; }
+    if (index > 0)
+        tft.fillRoundRect(
+            tftWidth * 0.10,
+            tftHeight / 2 - menuSize * (FM * 8 + 4) / 2 - 5,
+            tftWidth * 0.8,
+            (FM * 8 + 4) * menuSize + 10,
+            5,
+            willyConfig.bgColor
+        );
+    if (index < 0 || index >= (int)options.size()) index = 0;
+    bool firstRender = true;
+    drawMainBorder();
+    while (1) {
+        // Check for shutdown before drawing menu to avoid drawing a black bar on the screen
+        if (exit) break;
+        if (menuType == MENU_TYPE_MAIN) {
+            checkReboot();
+            if (devModeCounter >= 5 && !willyConfig.devMode) {
+                willyConfig.setDevMode(true);
+                displayInfo("Modo Dev Ativado", true);
+            }
+            if (millis() - _clock_bat_timer > 30000) {
+                _clock_bat_timer = millis();
+                drawStatusBar(); // update clock and battery status each 30s
+            }
+        }
+
+        if (redraw) {
+            menuOptionType = menuType; // updates menutype to the remote controller
+            menuOptionLabel = subText;
+            // update the hovered
+            for (auto &opt : options) opt.hovered = false;
+            options[index].hovered = true;
+
+            bool renderedByLambda = false;
+            if (options[index].hover)
+                renderedByLambda = options[index].hover(options[index].hoverPointer, true);
+
+            if (!renderedByLambda) {
+                if (menuType == MENU_TYPE_SUBMENU) drawSubmenu(index, options, subText);
+                else
+                    coord = drawOptions(
+                        index,
+                        options,
+                        willyConfig.priColor,
+                        willyConfig.secColor,
+                        willyConfig.bgColor,
+                        firstRender
+                    );
+            }
+            firstRender = false;
+            redraw = false;
+        }
+
+        // handleSerialCommands(); // always use serial task for it
+#ifdef HAS_KEYBOARD
+        checkShortcutPress(); // shortctus to quickly start apps without navigating the menus
+#endif
+
+        if (menuType == MENU_TYPE_REGULAR) {
+            String txt = options[index].label;
+            displayScrollingText(txt, coord);
+        }
+
+        // Checks ESC Press first, to not exit after PrevPress is processed
+        // PrevPress condition is a StickCPlus workaround, as it uses the same button for Prev and Esc
+        // Same happens to Core and some other boards
+        if (EscPress && PrevPress) EscPress = false;
+        if (menuType != MENU_TYPE_MAIN && check(EscPress)) {
+            index = -1;
+            break;
+        }
+
+        if (PrevPress || check(UpPress)) {
+            devModeCounter = 0;
+#ifdef HAS_KEYBOARD
+            check(PrevPress);
+            if (index == 0) index = options.size() - 1;
+            else if (index > 0) index--;
+            redraw = true;
+#else
+            long _tmp = millis();
+            // InputHandler() only sets the flags, so consume PrevPress to notice the release
+            bool held = check(PrevPress) && menuType != MENU_TYPE_MAIN;
+            LongPress = true;
+            while (held && millis() - _tmp <= 700) {
+                vTaskDelay(40 / portTICK_PERIOD_MS);
+                held = check(PrevPress);
+            }
+            LongPress = false;
+            if (held) { // longpress detected to exit
+                index = -1;
+                break;
+            } else {
+                if (index == 0) index = options.size() - 1;
+                else if (index > 0) index--;
+                redraw = true;
+            }
+#endif
+        }
+        /* DW Btn to next item */
+        if (check(NextPress) || check(DownPress)) {
+            index++;
+            if ((index + 1) > options.size()) {
+                if (!willyConfig.devMode) devModeCounter++;
+                index = 0;
+            }
+            redraw = true;
+        }
+        // a held joystick sets the flags every 20 ms: limit the scroll speed
+        vTaskDelay((redraw ? 150 : 10) / portTICK_PERIOD_MS);
+        if (redraw) NextPress = PrevPress = UpPress = DownPress = false;
+
+        /* Select and run function
+        forceMenuOption is set by a SerialCommand to force a selection within the menu
+        */
+        if (check(SelPress) || forceMenuOption >= 0) {
+            uint16_t chosen = index;
+            if (forceMenuOption >= 0) {
+                chosen = forceMenuOption;
+                forceMenuOption = -1; // reset SerialCommand navigation option
+                Serial.print("Forcely ");
+            }
+            if (chosen >= options.size()) continue; // comes from serial/WebUI
+            Serial.println("Selected: " + String(options[chosen].label));
+            // copy: submenus reassign the global options vector while this runs
+            auto operation = options[chosen].operation;
+            if (operation) operation();
+            break;
+        }
+        // interpreter_start -> running the interpreter
+        // interpreter -> loopOptions helper inside the Javascript
+        if (interpreter_state > 0 && !interpreter) { break; }
+    }
+    return index;
+}
+
+Opt_Coord drawOptions(
+    int index, std::vector<Option> &options, uint16_t fgcolor, uint16_t selcolor, uint16_t bgcolor,
+    bool firstRender
+) {
+    Opt_Coord coord;
+    int menuSize = options.size();
+    if (options.size() > MAX_MENU_SIZE) { menuSize = MAX_MENU_SIZE; }
+
+    // Uncomment to update the statusBar (causes flickering)
+    // drawStatusBar();
+
+    int32_t optionsTopY = tftHeight / 2 - menuSize * (FM * 8 + 4) / 2 - 5;
+    tft.drawPixel(0, 0, willyConfig.bgColor);
+    if (firstRender) {
+        tft.fillRoundRect(
+            tftWidth * 0.10, optionsTopY, tftWidth * 0.8, (FM * 8 + 4) * menuSize + 10, 5, bgcolor
+        );
+        tft.drawRoundRect(
+            tftWidth * 0.10,
+            tftHeight / 2 - menuSize * (FM * 8 + 4) / 2 - 5,
+            tftWidth * 0.8,
+            (FM * 8 + 4) * menuSize + 10,
+            5,
+            fgcolor
+        );
+    }
+
+    tft.setTextColor(fgcolor, bgcolor);
+    tft.setTextSize(FM);
+    tft.setCursor(tftWidth * 0.10 + 5, tftHeight / 2 - menuSize * (FM * 8 + 4) / 2);
+
+    int i = 0;
+    int init = 0;
+    int cont = 1;
+    menuSize = options.size();
+    if (index >= MAX_MENU_SIZE) init = index - MAX_MENU_SIZE + 1;
+    for (i = 0; i < menuSize; i++) {
+        if (i >= init) {
+            if (options[i].selected) tft.setTextColor(selcolor, bgcolor); // if selected, change Text color
+            else tft.setTextColor(fgcolor, bgcolor);
+
+            String text = "";
+            if (i == index) {
+                text += ">";
+                coord.x = tftWidth * 0.10 + 5 + FM * LW;
+                coord.y = tft.getCursorY() + 4;
+                coord.size = (tftWidth * 0.8 - 10) / (LW * FM) - 1;
+                coord.fgcolor = fgcolor;
+                coord.bgcolor = bgcolor;
+            } else text += " ";
+            text += String(options[i].label) + "              ";
+            tft.setCursor(tftWidth * 0.10 + 5, tft.getCursorY() + 4);
+            tft.println(text.substring(0, (tftWidth * 0.8 - 10) / (LW * FM) - 1));
+            cont++;
+        }
+        if (cont > MAX_MENU_SIZE) goto Exit;
+    }
+Exit:
+    if (options.size() > MAX_MENU_SIZE) menuSize = MAX_MENU_SIZE;
+#if defined(HAS_TOUCH)
+    TouchFooter();
+#endif
+    return coord;
+}
+
+void drawSubmenu(int index, std::vector<Option> &options, const char *title) {
+    drawStatusBar();
+    int menuSize = options.size();
+    tft.setTextColor(willyConfig.priColor, willyConfig.bgColor);
+    tft.setTextSize(FP);
+    tft.drawPixel(0, 0, 0);
+    tft.fillRect(6, 30, tftWidth - 12, 8 * FP, willyConfig.bgColor);
+    tft.drawString(title, 12, 30);
+
+    // middle of the drawing area
+    int middle = 25 /*status*/ + (tftHeight - 30 /*status + bottom margin*/) / 2;
+    // drawCentreString uses TC_DATUM, so we need to adjust the Y position
+    // 42 ensures that title isnt touched( 30 + 8 (LH) + 4(Margin))
+    int middle_up = middle - (tftHeight - 42) / 3 - FM * LH / 2 + 4;
+    int middle_down = middle + (tftHeight - 42) / 3 - FM * LH / 2;
+
+    tft.setTextSize(FM);
+#if defined(HAS_TOUCH)
+    tft.drawCentreString("/\\", tftWidth / 2, middle_up - (FM * LH + 6), 1);
+#endif
+    // Previous item
+    const char *firstOption =
+        index - 1 >= 0 ? options[index - 1].label.c_str() : options[menuSize - 1].label.c_str();
+    tft.setTextColor(willyConfig.secColor);
+    tft.fillRect(6, middle_up, tftWidth - 12, 8 * FM, willyConfig.bgColor);
+    tft.drawCentreString(firstOption, tftWidth / 2, middle_up, SMOOTH_FONT);
+
+    // Selected item
+    int selectedTextSize = options[index].label.length() <= tftWidth / (LW * FG) - 1 ? FG : FM;
+    tft.setTextSize(selectedTextSize);
+    tft.setTextColor(willyConfig.priColor);
+    tft.fillRect(6, middle - FG * LH / 2 - 1, tftWidth - 12, FG * LH + 5, willyConfig.bgColor);
+    tft.drawCentreString(options[index].label, tftWidth / 2, middle - selectedTextSize * LH / 2, SMOOTH_FONT);
+    tft.drawFastHLine(
+        tftWidth / 2 - strlen(options[index].label.c_str()) * selectedTextSize * LW / 2,
+        middle + selectedTextSize * LH / 2 + 1,
+        strlen(options[index].label.c_str()) * selectedTextSize * LW,
+        willyConfig.priColor
+    );
+    // Next Item
+    const char *thirdOption =
+        index + 1 < menuSize ? options[index + 1].label.c_str() : options[0].label.c_str();
+    tft.setTextSize(FM);
+    tft.setTextColor(willyConfig.secColor);
+    tft.fillRect(6, middle_down, tftWidth - 12, 8 * FM, willyConfig.bgColor);
+    tft.drawCentreString(thirdOption, tftWidth / 2, middle_down, SMOOTH_FONT);
+
+    tft.fillRect(tftWidth - 5, 0, 5, tftHeight, willyConfig.bgColor);
+    tft.fillRect(tftWidth - 5, index * tftHeight / menuSize, 5, tftHeight / menuSize, willyConfig.priColor);
+
+#if defined(HAS_TOUCH)
+    tft.drawCentreString("\\/", tftWidth / 2, middle_down + (FM * LH + 6), 1);
+    tft.setTextColor(getColorVariation(willyConfig.priColor), willyConfig.bgColor);
+    tft.drawString("[ x ]", 7, 7, 1);
+    TouchFooter();
+#endif
 }
 
 // Funções de borda
@@ -709,10 +973,33 @@ Opt_Coord listFiles(int index, std::vector<FileList> fileList) {
 }
 
 void displayScrollingText(const String &text, Opt_Coord &coord) {
-  tft.setCursor(coord.x, coord.y);
-  tft.setTextColor(coord.fgcolor, coord.bgcolor);
-  tft.setTextSize(coord.size / 10); // Ajuste básico
-  tft.println(text);
+    int len = text.length();
+    String displayText = text + "        "; // Add spaces for smooth looping
+    int scrollLen = len + 8;                // Full text plus space buffer
+    static int i = 0;
+    static long _lastmillis = 0;
+    tft.setTextColor(coord.fgcolor, coord.bgcolor);
+    if (len < coord.size) {
+        // Text fits within limit, no scrolling needed
+        return;
+    } else if (millis() > _lastmillis + 200) {
+        String scrollingPart =
+            displayText.substring(i, i + (coord.size - 1)); // Display charLimit characters at a time
+        tft.fillRect(
+            coord.x,
+            coord.y,
+            (coord.size - 1) * LW * tft.getTextSize(),
+            LH * tft.getTextSize(),
+            willyConfig.bgColor
+        ); // Clear display area
+        tft.setCursor(coord.x, coord.y);
+        tft.setCursor(coord.x, coord.y);
+        tft.print(scrollingPart);
+        if (i >= scrollLen - coord.size) i = -1; // Loop back
+        _lastmillis = millis();
+        i++;
+        if (i == 1) _lastmillis = millis() + 1000;
+    }
 }
 
 bool drawImg(FS &fs, String filename, int x, int y, bool center,

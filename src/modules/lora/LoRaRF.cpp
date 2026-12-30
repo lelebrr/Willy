@@ -435,8 +435,10 @@ void lorachat() {
   File file = LittleFS.open("/lora_settings.json", "r");
   JsonDocument doc;
   deserializeJson(doc, file);
-  displayName = doc["LoRa_Name"].as<String>();
-  double BAND = doc["LoRa_Frequency"].as<String>().toDouble();
+  displayName = doc["LoRa_Name"] | "WillyTest";
+  double BAND = doc["LoRa_Frequency"].isNull()
+                    ? 434500000.0
+                    : doc["LoRa_Frequency"].as<String>().toDouble();
   file.close();
   selectRadioVariant(doc);
   float bandMHz = (BAND > 1000) ? BAND / 1000000.0f : BAND;
