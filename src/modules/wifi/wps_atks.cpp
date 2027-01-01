@@ -21,6 +21,7 @@
 #include <Arduino.h>
 #include <globals.h>
 #include <vector>
+#include <map>
 #include <SD.h>
 #include <FS.h>
 #include "esp_wps.h"
@@ -69,6 +70,11 @@ static const char* WPS_CRACKED_FILE = "/WPS/cracked.txt";
 // Define para limite de tempo de ataques
 #define MAX_ATTACK_TIME 300000 // 5 min
 
+// Cache do arquivo de redes ja quebradas.
+// A versao anterior abria e percorria o arquivo inteiro do SD uma vez por AP
+// escaneado; agora o arquivo e lido uma unica vez e consultado em memoria.
+static std::map<String, String> wpsCrackedCache;
+static bool wpsCrackedCacheLoaded = false;
 // Salva rede quebrada no SD card
 void wpsSaveCracked(const WPSNetworkInfo& net, const char* pin) {
     if (!setupSdCard()) return;
@@ -84,17 +90,25 @@ void wpsSaveCracked(const WPSNetworkInfo& net, const char* pin) {
                   String(pin) + "|" + String(net.channel) + "\n";
     f.print(line);
     f.close();
+
+    // O cache precisa ser invalidado: o arquivo mudou.
+    wpsCrackedCacheLoaded = false;
 }
 
-// Verifica se um BSSID já foi quebrado
-bool wpsIsCracked(const uint8_t* bssid, char* pin_out) {
-    if (!setupSdCard()) return false;
-    if (!SD.exists(WPS_CRACKED_FILE)) return false;
 
-    String target_mac = bssidStr(bssid);
+static void loadWpsCrackedCache() {
+    wpsCrackedCache.clear();
+
+    // Só marca o cache como carregado quando a leitura realmente concluíu.
+    // Caso contrario (SD nao montado ainda), a proxima chamada tenta de novo.
+    if (!setupSdCard()) return;
+    if (!SD.exists(WPS_CRACKED_FILE)) {
+        wpsCrackedCacheLoaded = true;
+        return;
+    }
 
     File f = SD.open(WPS_CRACKED_FILE, FILE_READ);
-    if (!f) return false;
+    if (!f) return;
 
     while (f.available()) {
         String line = f.readStringUntil('\n');
@@ -106,22 +120,35 @@ bool wpsIsCracked(const uint8_t* bssid, char* pin_out) {
         if (sep1 < 0) continue;
         String mac_str = line.substring(0, sep1);
 
-        if (mac_str.equalsIgnoreCase(target_mac)) {
-            if (pin_out) {
-                int sep2 = line.indexOf('|', sep1 + 1);
-                int sep3 = line.indexOf('|', sep2 + 1);
-                if (sep2 > 0 && sep3 > 0) {
-                    String pin = line.substring(sep2 + 1, sep3);
-                    strncpy(pin_out, pin.c_str(), 8);
-                    pin_out[8] = '\0';
-                }
-            }
-            f.close();
-            return true;
-        }
+        int sep2 = line.indexOf('|', sep1 + 1);
+        int sep3 = line.indexOf('|', sep2 + 1);
+        // toUpperCase() altera a String e retorna void: usa copia local.
+        String macKey = mac_str;
+        macKey.toUpperCase();
+        // Uma linha com BSSID correto conta como quebrada mesmo sem PIN
+        // valido, como na versao original.
+        String pin = (sep2 > 0 && sep3 > 0) ? line.substring(sep2 + 1, sep3) : String();
+        wpsCrackedCache[macKey] = pin;
     }
     f.close();
-    return false;
+    wpsCrackedCacheLoaded = true;
+}
+
+// Verifica se um BSSID já foi quebrado
+bool wpsIsCracked(const uint8_t* bssid, char* pin_out) {
+    if (!wpsCrackedCacheLoaded) { loadWpsCrackedCache(); }
+
+    String target_mac = bssidStr(bssid);
+    target_mac.toUpperCase();
+
+    auto it = wpsCrackedCache.find(target_mac);
+    if (it == wpsCrackedCache.end()) return false;
+
+    if (pin_out) {
+        strncpy(pin_out, it->second.c_str(), 8);
+        pin_out[8] = '\0';
+    }
+    return true;
 }
 
 // Exibe redes quebradas salvas no SD
@@ -338,10 +365,18 @@ static int wpsInternalSelectTarget(const std::vector<WPSNetworkInfo>& networks, 
 
     // Constroi labels como Strings persistentes
     std::vector<String> labels;
+    labels.reserve(networks.size());
     for (size_t i = 0; i < networks.size(); i++) {
-        String label = String(networks[i].ssid);
-        if (label.length() == 0) label = "<Hidden>";
-        label += " " + String(networks[i].rssi) + "dB";
+        String label;
+        label.reserve(32);
+        if (networks[i].ssid[0] == '\0') {
+            label = "<Hidden>";
+        } else {
+            label = networks[i].ssid;
+        }
+        label += " ";
+        label += String(networks[i].rssi);
+        label += "dB";
         if (networks[i].cracked) label += " [Q]";
         labels.push_back(label.substring(0, 25));
     }
@@ -498,7 +533,8 @@ void wpsPinBruteForceNative() {
             attempts++;
 
             // Try connection with this PIN
-            strcpy(wps_config.pin, pin_buf);
+            strncpy(wps_config.pin, pin_buf, sizeof(wps_config.pin) - 1);
+            wps_config.pin[sizeof(wps_config.pin) - 1] = '\0';
             esp_wifi_wps_enable(&wps_config);
             esp_wifi_wps_start(0);
 

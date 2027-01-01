@@ -684,13 +684,14 @@ void sendRawCommand(uint16_t frequency, String rawData, bool hideDefaultUI) {
 
   uint16_t count = 0;
   // Parse raw data string
-  while (rawData.length() > 0 && count < dataBufferSize) {
-    int delimiterIndex = rawData.indexOf(' ');
+  size_t pos = 0;
+  while (pos < rawData.length() && count < dataBufferSize) {
+    int delimiterIndex = rawData.indexOf(' ', pos);
     if (delimiterIndex == -1) {
       delimiterIndex = rawData.length();
     }
-    String dataChunk = rawData.substring(0, delimiterIndex);
-    rawData.remove(0, delimiterIndex + 1);
+    String dataChunk = rawData.substring(pos, delimiterIndex);
+    pos = delimiterIndex + 1;
     dataBuffer[count++] = (dataChunk.toInt());
   }
 
