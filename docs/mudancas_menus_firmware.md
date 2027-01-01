@@ -16,7 +16,7 @@ aviso de que não tem função real. O código que existia por trás dele foi ap
 | BadUSB > Atks Avancados | Combo Worm, Delayed Payload, Cred Harvester, LED Exfil, Multi-OS Switcher, HID Timing Atk, Ransomware Sim, Persistent Backdoor |
 | RFID > Ataques | NFC Relay MITM, UID Collision, NFC Worm, MSRP Sniffer |
 | NRF24 > Ataques | Replay Attack, Impersonation MITM |
-| RF > Ataques | TPMS Spoof |
+| RF > Ataques | TPMS Spoof, Jammer Intermitente, Jammer Contínuo, Jammer Hopper |
 | Bluetooth > Ataques Avancados | Mesh Worm |
 
 Por que não viraram reais: são ferramentas de ataque que estavam pela metade
@@ -48,7 +48,6 @@ Para criar outro item assim no código, use `fakeOption("Nome")`, de `core/displ
 
 ### Saíram do menu
 
-- **Os três jammers de RF** (Intermitente, Contínuo e Hopper), com o código deles.
 - **IR Jammer** dos avançados, que repetia o Jammer IR do menu principal.
 - **Cyber Menu (Exp)**. Ele nunca chegava a aparecer. Também não dava para apenas
   ligá-lo: nada no firmware lê os botões dele, então a tela ficaria presa.

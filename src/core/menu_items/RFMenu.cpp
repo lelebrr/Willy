@@ -73,6 +73,9 @@ void RFMenu::attacksMenu() {
         {"Rolling Learner",     [=]() { RollingCodeLearnerReplay(); }      },
         {"Sensor Drain Flood",  [=]() { SensorBatteryDrainFlood(); }       },
         fakeOption("TPMS Spoof"),
+        fakeOption("Jammer Intermitente"),
+        fakeOption("Jammer Contínuo"),
+        fakeOption("Jammer Hopper"),
         {"Voltar",              [this]() { optionsMenu(); }                },
     };
 
