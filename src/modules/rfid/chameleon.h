@@ -49,9 +49,6 @@ public:
         HF_CUSTOM_UID_MODE,
 
         FULL_SCAN_MODE,
-
-        // WRITE_NDEF_MODE,
-        // ERASE_MODE,
     };
 
     /////////////////////////////////////////////////////////////////////////////////////
@@ -71,11 +68,9 @@ private:
     ChameleonUltra chmUltra = ChameleonUltra(true);
     ChameleonUltra::LfTag lfTagData;
     ChameleonUltra::HfTag hfTagData;
-    AppMode currentMode;
+    AppMode currentMode = BATTERY_INFO_MODE;
     PrintableUID printableHFUID;
     String printableLFUID;
-    String dumpFilename = "";
-    String strDump = "";
     bool _lf_read_uid = false;
     bool _hf_read_uid = false;
     bool _battery_set = false;
@@ -126,23 +121,23 @@ private:
     void getBatteryInfo();
     void factoryReset();
     void changeActiveSlot();
-    // void erase_card();
-    // void write_ndef_data();
 
     /////////////////////////////////////////////////////////////////////////////////////
     // Helpers
     /////////////////////////////////////////////////////////////////////////////////////
     void formatLFUID();
-    void parseLFUID();
+    bool parseLFUID();
     bool writeFileLF(String filename);
     bool readFileLF();
 
     void formatHFData();
-    void parseHFData();
+    bool parseHFData();
     bool writeFileHF(String filename);
     bool readFileHF();
     bool readHFDataBlocks();
-    bool readMifareClassicDataBlocks(uint8_t *key);
+    void addPage(int page, const uint8_t *data, int size);
+    bool findKey(uint8_t block);
+    bool readMifareClassicDataBlocks();
     bool readMifareUltralightDataBlocks();
     bool writeHFDataBlocks();
 

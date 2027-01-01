@@ -1,101 +1,45 @@
-# 🔖 NFC / RFID Avançado - Documentação Completa
+# NFC / RFID: ferramentas do Willy
 
-> **Desatualizado em parte.** Menus, itens falsos e funções removidas mudaram em 30/12/2026: veja [mudancas_menus_firmware.md](mudancas_menus_firmware.md).
+> Use só em cartões e leitores seus ou com autorização. Nada desta página foi testado no
+> aparelho ainda; a lógica de leitura e gravação foi testada com tags simuladas.
 
-> **AVISO LEGAL:** Este documento é fornecido exclusivamente para fins educacionais e de pesquisa em segurança. O uso indevido pode ser ilegal. Use apenas em ambientes controlados e com autorização.
+## Ler e Gravar
 
----
+| Opção | O que faz | Módulo |
+|---|---|---|
+| Ler tag | Lê o que as chaves conhecidas abrirem; mostra, salva, clona o UID, grava e confere | PN532 ou RC522 |
+| Escanear tags | Lista os UIDs que passam pelo leitor e salva a lista | PN532 ou RC522 |
+| Carregar arq | Abre um dump salvo para gravar ou conferir | PN532 ou RC522 |
+| Apagar dados | Zera os blocos de dados | PN532 ou RC522 |
+| Escrever NDEF | Grava texto ou URL | PN532 ou RC522 |
+| Emular URL | Responde ao celular como uma tag com a URL digitada | PN532 |
+| Ler EMV | Lê os dados públicos do cartão de pagamento | PN532 |
+| Ler 125kHz | Lê o ID de crachás EM4100 | Leitor serial de 125 kHz |
+| Ferramenta SRIX | Lê e grava tags SRIX4K | PN532 em I2C |
 
-## 📖 Índice
+## Ataques
 
-1. [Ataques Avançados (v2.0)](#-ataques-avançados-v20)
-2. [Hardware PN532](#hardware-pn532)
-3. [Protocolos Suportados](#protocolos-suportados)
+- **Testar Chaves Padrao**: testa as chaves de fábrica e as suas (Config > Add Chave MIF) em
+  todos os setores da MIFARE Classic, chaves A e B, e mostra as que abriram. É um dicionário:
+  não quebra chave desconhecida.
+- **APDU Fuzzer**: envia comandos aleatórios a um cartão ISO 14443-4, conta as respostas e
+  salva um relatório em `/WillyRFID/Scans`. Os comandos de PIN são pulados para não bloquear
+  o cartão. Mesmo assim, não use num cartão que faça falta.
 
----
+Os itens marrons com `[falso]` não têm função: NFC Relay MITM, UID Collision, Live Injection,
+Skimmer Hunter, UID Obfuscator, NFC Worm e MSRP Sniffer.
 
-## 🚀 Ataques Avançados (v2.0)
+## Dispositivos externos
 
-Esta seção detalha os 12 novos ataques NFC implementados na suíte Willy para o módulo PN532.
+Chameleon Ultra, Amiibolink, PN532 BLE e PN532 UART (PN532Killer).
 
-### 1. Real-Time NFC Relay MITM
-**Uso:** Menu RFID → NFC Relay MITM
-- **Descrição:** Intercepta e encaminha comunicações entre uma tag e um leitor em tempo real.
-- **Funcionamento:** O Willy atua como um "proxy", lendo dados de uma tag legítima e repetindo-os para um leitor, ou vice-versa, permitindo ataques de distância e análise de tráfego (Man-in-the-Middle).
+## Limites conhecidos
 
-### 2. APDU Command Fuzzer
-**Uso:** Menu RFID → APDU Fuzzer
-- **Descrição:** Fuzzing de comandos APDU (Application Protocol Data Unit).
-- **Funcionamento:** Envia variações e comandos corrompidos para dispositivos inteligentes (cartões de crédito, passaportes) para identificar comportamentos inesperados ou falhas de segurança no firmware do cartão.
+- Trocar o UID exige uma tag "magic". O Chameleon só clona UID de 4 bytes em magic Gen1a.
+- O PN532 BLE não salva leitura incompleta de MIFARE Classic, porque o formato `.bin` não
+  guarda o número do bloco.
+- A SRIX512 não é suportada: a leitura espera os 128 blocos da SRIX4K.
 
-### 3. Dynamic UID Collision Attack
-**Uso:** Menu RFID → UID Collision
-- **Descrição:** Simulação de múltiplos cartões simultâneos.
-- **Funcionamento:** Alterna rapidamente entre diferentes UIDs durante a fase de anti-colisão do leitor, tentando causar falhas em sistemas de contagem ou validar múltiplas identidades em um curto espaço de tempo.
+## Hardware
 
-### 4. NDEF Stealth Exfil
-**Uso:** Menu RFID → NDEF Exfil
-- **Descrição:** Exfiltração de dados via emulação de registros NDEF.
-- **Funcionamento:** Emula uma tag NFC com dados maliciosos ou links de exfiltração escondidos em registros NDEF que são processados automaticamente por smartphones (Android/iOS).
-
-### 5. MIFARE Rainbow Table On-Device
-**Uso:** Menu RFID → MIFARE Rainbow
-- **Descrição:** Recuperação de chaves MIFARE via dicionário.
-- **Funcionamento:** Utiliza tabelas de chaves pré-calculadas e dicionários de chaves comuns salvos no cartão SD para tentar desbloquear setores protegidos de cartões MIFARE Classic.
-
-### 6. Live Data Injection in Emulation
-**Uso:** Menu RFID → Live Injection
-- **Descrição:** Manipulação de dados durante a emulação.
-- **Funcionamento:** Enquanto emula uma tag conhecida, o Willy permite injetar ou alterar bytes específicos do dump em tempo real antes que o leitor acesse a informação.
-
-### 7. Multi-Slot Chameleon Ultra Mode
-**Uso:** Menu RFID → Chameleon Ultra
-- **Descrição:** Ciclo automático de cartões emulados.
-- **Funcionamento:** Alterna periodicamente entre os 8 slots do dispositivo Chameleon (ou memória interna) para testar sequencialmente múltiplos cartões salvos contra um leitor.
-
-### 8. RFID Skimmer Hunter Pro
-**Uso:** Menu RFID → Skimmer Hunter
-- **Descrição:** Detector de leitores/tags anômalos.
-- **Funcionamento:** Realiza um scan passivo e ativo buscando por assinaturas de hardware típicas de skimmers de cartão ou dispositivos de interceptação NFC.
-
-### 9. UID Obfuscation Randomizer
-**Uso:** Menu RFID → UID Obfuscator
-- **Descrição:** Anonimização de presença via UID variável.
-- **Funcionamento:** Inicia a emulação de tag mas altera o UID randomicamente a cada poucos segundos, dificultando o rastreamento do dispositivo por sistemas de logs de presença.
-
-### 10. NFC Worm Propagator
-**Uso:** Menu RFID → NFC Worm
-- **Descrição:** Simulação de propagação de payload malicioso.
-- **Funcionamento:** Emula uma tag que, ao ser lida por um dispositivo vulnerável, tenta "entregar" um payload (como um URL de download de APK ou comando pareamento) simulando uma propagação viral.
-
-### 11. Mobile Payment Sniffer (MSRP)
-**Uso:** Menu RFID → MSRP Sniffer
-- **Descrição:** Monitoramento passivo de transações móveis.
-- **Funcionamento:** Tenta capturar as primeiras trocas de APDU (Select AID, etc) quando um smartphone (Google/Apple Pay) é aproximado, para identificar o tipo de cartão e aplicação.
-
-### 12. MIFARE Master Key Brute-Force
-**Uso:** Menu RFID → Mifare Brute
-- **Descrição:** Ataque de força bruta contra autenticação MIFARE.
-- **Funcionamento:** Testa as chaves de fábrica e chaves de mestre mais comuns em todos os setores do cartão de forma automatizada e multi-thread.
-
----
-
-## 🔧 Hardware PN532
-
-### Configuração Recomendada
-Para o Willy, recomenda-se o uso do PN532 via **I2C** ou **Serial (HSU)**.
-
-**Pinagem I2C (Padrão):**
-- **SDA:** GPIO 4
-- **SCL:** GPIO 16
-- **VCC:** 3.3V / 5V
-- **GND:** GND
-
----
-
-## 📚 Protocolos Suportados
-- ISO/IEC 14443A (Mifare, NTAG)
-- ISO/IEC 14443B
-- FeliCa
-- ISO/IEC 18092 (P2P, Target)
-- NDEF (Software layer)
+PN532 em I2C: **SDA no GPIO 8, SCL no GPIO 17**. Detalhes em [nfc_pn532.md](nfc_pn532.md).

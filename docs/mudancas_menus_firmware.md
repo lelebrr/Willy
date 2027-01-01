@@ -104,10 +104,26 @@ em uma pasta `tmp` ao lado do arquivo, para abrir mais rápido na próxima vez.
 
 - **Emular URL**: o PN532 se comporta como uma tag NFC com a URL que você digitar.
   Substitui o NDEF Exfil, que não respondia ao celular.
-- **Testar Chaves Padrao** junta MIFARE Rainbow e Mifare Brute, que faziam o mesmo. Testa
-  nove chaves de fábrica no setor 1, chave A.
+- **Testar Chaves Padrao** junta MIFARE Rainbow e Mifare Brute, que faziam o mesmo. Testa as
+  chaves de fábrica e as suas em todos os setores, chaves A e B, com PN532 ou RC522.
 - As ferramentas usam o módulo escolhido na configuração e avisam quando o PN532 não
   responde. Antes, seguiam em frente como se ele estivesse lá.
+
+Revisão completa em 01/01/2027, compilada, mas ainda não testada no aparelho:
+
+| Antes | Agora |
+|---|---|
+| Um setor sem chave conhecida interrompia a leitura | Os outros setores são lidos, e o arquivo guarda o número real de cada bloco |
+| A MIFARE Classic só abria com as chaves A e B conhecidas | Basta uma das duas |
+| A gravação não era conferida | Cada bloco gravado é lido de volta |
+| Nos setores grandes da MIFARE 4K, blocos de dados eram pulados | Só o bloco de chaves de cada setor é pulado |
+| O módulo RFID tinha uma leitura simulada | A simulação saiu |
+| O SRIX tinha uma gravação simulada no código | Só existe a gravação real, conferida |
+| O leitor de 125 kHz recusava IDs com o byte FF | Aceita, e mostra também o número decimal |
+| O Fuzzer não ativava o cartão | Ativa, conta as respostas e salva um relatório |
+
+- **Ver conteudo** é novo: mostra os blocos e o texto ou link NDEF na tela.
+- PN532 BLE e PN532 UART: menus em português e sem itens repetidos.
 
 ### WiFi
 
@@ -201,6 +217,12 @@ cópia no cartão quando ele está presente.
 - Diálogo com botões e itens falsos: `src/core/display.cpp`
 - Desenho de imagens: `src/core/display_images.cpp`
 - Menus: `src/core/menu_items/`
+- Mapa de memória das tags: `src/modules/rfid/tag_layout.h`. O teste roda no computador:
+
+```
+g++ -std=gnu++17 tools/test_tag_layout.cpp -o test_tag_layout && ./test_tag_layout
+```
+
 - Tag NFC com URL: `src/modules/rfid/ndef_t4t.h`. O teste é feito pelo compilador:
 
 ```

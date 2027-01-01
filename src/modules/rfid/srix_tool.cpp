@@ -34,23 +34,23 @@ void SRIXTool::setup() {
 
   drawMainBorderWithTitle("SRIX TOOL");
   padprintln("");
-  padprintln("Initializing I2C...");
+  padprintln("Iniciando I2C...");
 
   // Init I2C
   Wire.begin(sda_pin, scl_pin);
   Wire.setClock(100000);
 
-  padprintln("Initializing PN532...");
+  padprintln("Iniciando PN532...");
 
 // Create PN532 object based on board
 #if defined(PN532_IRQ) && defined(PN532_RF_REST)
   // Board with integrated PN532 (e.g. T-Embed
   nfc = new Arduino_PN532_SRIX(PN532_IRQ, PN532_RF_REST);
-  padprintln("Hardware mode (IRQ + RST)");
+  padprintln("Modo hardware (IRQ + RST)");
 #else
   // Board with external PN532 I2C (e.g. CYD)
   nfc = new Arduino_PN532_SRIX(-1, -1);
-  padprintln("I2C-only mode");
+  padprintln("Modo so I2C");
 #endif
 
   if (!nfc->init()) {
@@ -58,7 +58,7 @@ void SRIXTool::setup() {
     return;
   }
 
-  padprintln("Init OK, testing retries...");
+  padprintln("Iniciado, ajustando...");
 
   // Configure for SRIX
   if (!nfc->setPassiveActivationRetries(0xFF)) {
@@ -67,7 +67,7 @@ void SRIXTool::setup() {
     return;
   }
 
-  padprintln("Testing SRIX init...");
+  padprintln("Iniciando modo SRIX...");
   if (!nfc->SRIX_init()) {
     displayError("Falha init SRIX!", true);
     return;
@@ -366,47 +366,6 @@ void SRIXTool::write_tag() {
     set_state(IDLE_MODE);
     return;
   }
-#ifdef SRIX_DEBUG_WRITE_SIMULATION
-  // ✅ DEBUG MODE
-  display_banner();
-  tft.setTextSize(FM);
-  padprintln("MODO DEBUG ATIVO");
-  padprintln("Simulacao via Serial...");
-  padprintln("");
-
-  Serial.println("\n========== SRIX WRITE SIMULATION ==========");
-  Serial.print("Target UID: ");
-  for (int i = 0; i < 8; i++) {
-    Serial.printf("%02X", _uid[i]);
-  }
-  Serial.println("\n");
-
-  uint8_t block[4];
-  for (uint8_t b = 0; b < 128; b++) {
-    const uint16_t off = (uint16_t)((uint32_t)b * 4);
-    block[0] = _dump[off + 0];
-    block[1] = _dump[off + 1];
-    block[2] = _dump[off + 2];
-    block[3] = _dump[off + 3];
-
-    // Output:[XX]: 4 byte raw hex
-    Serial.printf("[%02X]: %02X%02X%02X%02X\n", b, block[0], block[1], block[2],
-                  block[3]);
-
-    delay(70);
-  }
-
-  Serial.println("\n========== SIMULATION COMPLETE ==========");
-  Serial.printf("Total: %d blocks (%d bytes)\n", 128, 512);
-  Serial.println("===========================================\n");
-
-  displaySuccess("Simulacao completa!");
-  displayInfo("Cheque Serial Monitor");
-  vTaskDelay(pdMS_TO_TICKS(4000));
-  set_state(IDLE_MODE);
-  return;
-
-#else
 
   if (!waitForTag())
     return;
@@ -430,7 +389,15 @@ void SRIXTool::write_tag() {
     block[2] = _dump[off + 2];
     block[3] = _dump[off + 3];
 
-    if (!nfc->SRIX_write_block(b, block)) {
+    // The tag does not confirm a write: read the block back
+    uint8_t current[4];
+    bool written = nfc->SRIX_write_block(b, block);
+    if (written) {
+      delay(SRIX_EEPROM_WRITE_DELAY_MS); // Delay for write
+      written = waitForTagHeadless(600) && nfc->SRIX_read_block(b, current) &&
+                memcmp(current, block, sizeof(block)) == 0;
+    }
+    if (!written) {
       SRIX_LOG("[WriteBlock_GUI] ❌ WRITE BLOCK FAILED");
       blocks_failed++;
       if (blocks_failed <= 10) { // Max 10 block for report
@@ -441,8 +408,6 @@ void SRIXTool::write_tag() {
     } else {
       SRIX_LOG("[WriteBlock_GUI] ✅ WRITE BLOCK: %u", blocks_written);
       blocks_written++;
-      delay(SRIX_EEPROM_WRITE_DELAY_MS); // Delay for write
-      waitForTagHeadless(600);
     }
 
     progressHandler(b + 1, 128, "Gravando blocos dados");
@@ -479,7 +444,6 @@ void SRIXTool::write_tag() {
   _lastReadTime = millis();
   delayWithReturn(3000);
   set_state(IDLE_MODE);
-#endif
 }
 
 void SRIXTool::read_uid() {
@@ -541,7 +505,7 @@ void SRIXTool::read_uid() {
 
   tft.setTextColor(getColorVariation(willyConfig.priColor),
                    willyConfig.bgColor);
-  padprintln("Press [OK] for Main Menu");
+  padprintln("Aperte [OK] p/ Menu Princ");
   tft.setTextColor(willyConfig.priColor, willyConfig.bgColor);
 
   _lastReadTime = millis();
@@ -867,7 +831,7 @@ void SRIXTool::load_file_data(FS *fs, String filepath) {
   _dump_valid_from_load = true;
   _dump_valid_from_read = false;
 
-  displaySuccess("Dump loaded successfully!");
+  displaySuccess("Dump carregado!");
   delay(1000);
 
   // Extract only the file name from the full path
@@ -883,19 +847,19 @@ void SRIXTool::load_file_data(FS *fs, String filepath) {
   display_banner();
   tft.setTextColor(willyConfig.priColor, willyConfig.bgColor);
   tft.setTextSize(FM);
-  padprintln("File:");
+  padprintln("Arquivo:");
   padprintln(filename); // Rewrite for long filename
   padprintln("");
   padprintln("UID: " + uid_from_file);
   padprintln("");
-  padprintln("Blocks: " + String(blocks_loaded));
+  padprintln("Blocos: " + String(blocks_loaded));
   padprintln("");
   tft.setTextSize(FP);
 
   tft.setTextColor(getColorVariation(willyConfig.priColor),
                    willyConfig.bgColor);
-  padprintln("Press [OK] to open menu");
-  padprintln("Select 'Write tag' to write");
+  padprintln("Aperte [OK] p/ abrir menu");
+  padprintln("Use 'Gravar na tag' p/ gravar");
   tft.setTextColor(willyConfig.priColor, willyConfig.bgColor);
 
   _lastReadTime = millis();

@@ -1,11 +1,11 @@
 #ifndef LITE_VERSION
 #include "PN532KillerTools.h"
 #include "PN532Killer.h"
-#include "apdu.h"
 #include "core/display.h"
 #include "core/mykeyboard.h"
 #include "core/scrollableTextArea.h"
 #include "core/sd_functions.h"
+#include "core/wifi/wifi_common.h"
 #include "driver/uart.h"
 #include "globals.h"
 #include "hal/willy_gpio_hal.h"
@@ -44,9 +44,6 @@ PN532KillerTools::PN532KillerTools() { setup(); }
 PN532KillerTools::~PN532KillerTools() {
   _pn532Killer.close();
   disableBleDataTransfer();
-  if (bleDataTransferEnabled) {
-    disableBleDataTransfer();
-  }
 }
 
 void PN532KillerTools::setup() {
@@ -226,7 +223,7 @@ void PN532KillerTools::loop() {
         if (_initializationFailed) {
           failedInitMenu();
         } else {
-          displayInfo("Checking device");
+          displayInfo("Checando dispositivo");
           hardwareProbe();
           if (!_initializationFailed) {
             _deviceInitialized = true;
@@ -235,7 +232,8 @@ void PN532KillerTools::loop() {
         }
       }
       delay(50); // Small delay to avoid excessive CPU usage
-      continue;
+      if (!returnToMenu)
+        continue;
     }
 
     if (_workMode == PN532KillerCmd::WorkMode::Reader) {
@@ -268,7 +266,7 @@ void PN532KillerTools::loop() {
           _udpRemotePort = _udp.remotePort();
           _udpHasRemote = true;
           _udpLastPacketMs = millis();
-          printCenterFootnote(String("Remote: ") + _udpRemoteIP.toString());
+          printCenterFootnote(String("Cliente: ") + _udpRemoteIP.toString());
         } else {
           _udpLastPacketMs = millis();
         }
@@ -280,7 +278,7 @@ void PN532KillerTools::loop() {
       } else if (_udpHasRemote) {
         if (millis() - _udpLastPacketMs > UDP_REMOTE_TIMEOUT_MS) {
           _udpHasRemote = false;
-          printCenterFootnote("Waiting for UDP client...");
+          printCenterFootnote("Aguardando cliente UDP...");
         }
       }
     }
@@ -299,7 +297,7 @@ void PN532KillerTools::loop() {
       } else if (!_tcpClient.connected()) {
         _tcpClient.stop();
         _tcpHasClient = false;
-        printCenterFootnote("Waiting TCP client...");
+        printCenterFootnote("Aguardando cliente TCP...");
         Serial.println("TCP Client disconnected");
       } else {
         while (_tcpClient.connected() && _tcpClient.available()) {
@@ -314,7 +312,7 @@ void PN532KillerTools::loop() {
             millis() - _tcpLastPacketMs > TCP_REMOTE_TIMEOUT_MS) {
           _tcpClient.stop();
           _tcpHasClient = false;
-          printCenterFootnote("Waiting TCP client...");
+          printCenterFootnote("Aguardando cliente TCP...");
         }
       }
     }
@@ -351,9 +349,12 @@ void PN532KillerTools::loop() {
     if (returnToMenu) {
       if (_udpEnabled)
         disableUdpDataTransfer();
+      if (_tcpEnabled)
+        disableTcpDataTransfer();
       returnToMenu = false;
       break;
     }
+    vTaskDelay(1);
   }
 }
 
@@ -430,87 +431,48 @@ void PN532KillerTools::drainUartToUdp(bool log) {
   }
 }
 
-void PN532KillerTools::mainMenu() {
-  options = {{"Reader", [&]() { readerMenu(); }}};
+// Entries shared by both menus, up to the network one
+void PN532KillerTools::addCommonOptions() {
+  options = {{"Leitor", [this]() { readerMenu(); }}};
   if (_isPn532killer) {
-    options.push_back({"Emulator", [&]() { emulatorMenu(); }});
-    options.push_back({"Sniffer", [&]() { snifferMenu(); }});
+    options.push_back({"Emulador", [this]() { emulatorMenu(); }});
+    options.push_back({"Sniffer", [this]() { snifferMenu(); }});
   }
 
-  String netLabel = "Net";
-  if (bleDataTransferEnabled || _udpEnabled || _tcpEnabled) {
-    netLabel += "(";
-    bool first = true;
-    if (bleDataTransferEnabled) {
-      netLabel += "BLE";
-      first = false;
-    }
-    if (_tcpEnabled) {
-      if (!first)
-        netLabel += "+";
-      netLabel += "TCP";
-      first = false;
-    }
-    if (_udpEnabled) {
-      if (!first)
-        netLabel += "+";
-      netLabel += "UDP";
-    }
-    netLabel += ")";
-  } else {
-    netLabel = "BLE/TCP/UDP";
-  }
-  options.push_back({netLabel.c_str(), [&]() { netMenu(); }});
-  // check device
-  options.push_back({"Reset", [&]() { resetDevice(); }});
-  options.push_back({"Return", [&]() { returnToMenu = true; }});
+  String active;
+  if (bleDataTransferEnabled)
+    active += "+BLE";
+  if (_tcpEnabled)
+    active += "+TCP";
+  if (_udpEnabled)
+    active += "+UDP";
+  const String label =
+      active.isEmpty() ? "BLE/TCP/UDP" : "Rede (" + active.substring(1) + ")";
+  options.push_back({label, [this]() { netMenu(); }});
+}
+
+void PN532KillerTools::mainMenu() {
+  addCommonOptions();
+  options.push_back({"Reiniciar", [this]() { resetDevice(); }});
+  options.push_back({"Voltar", [this]() { returnToMenu = true; }});
   loopOptions(options);
 }
 
 void PN532KillerTools::failedInitMenu() {
-  options = {{"Reader", [&]() { readerMenu(); }}};
-  if (_isPn532killer) {
-    options.push_back({"Emulator", [&]() { emulatorMenu(); }});
-    options.push_back({"Sniffer", [&]() { snifferMenu(); }});
-  }
-
-  String netLabel = "Net";
-  if (bleDataTransferEnabled || _udpEnabled || _tcpEnabled) {
-    netLabel += "(";
-    bool first = true;
-    if (bleDataTransferEnabled) {
-      netLabel += "BLE";
-      first = false;
-    }
-    if (_tcpEnabled) {
-      if (!first)
-        netLabel += "+";
-      netLabel += "TCP";
-      first = false;
-    }
-    if (_udpEnabled) {
-      if (!first)
-        netLabel += "+";
-      netLabel += "UDP";
-    }
-    netLabel += ")";
-  } else {
-    netLabel = "BLE/TCP/UDP";
-  }
-  options.push_back({netLabel.c_str(), [&]() { netMenu(); }});
-  options.push_back({"Reset", [&]() {
+  addCommonOptions();
+  options.push_back({"Reiniciar", [this]() {
                        resetDevice(false);
-                       displayInfo("Checking device");
+                       displayInfo("Checando dispositivo");
                        hardwareProbe();
                        if (!_initializationFailed) {
                          _deviceInitialized = true;
                          playDeviceDetectedSound();
                        }
                      }});
-  options.push_back({"Return", [&]() { returnToMenu = true; }});
+  options.push_back({"Voltar", [this]() { returnToMenu = true; }});
 
-  // 默认选择Reset项（倒数第二个选项）
-  loopOptions(options, options.size() - 2);
+  // Starts on "Reiniciar", the one before the last
+  loopOptions(options, MENU_TYPE_REGULAR, "", options.size() - 2);
 }
 
 void PN532KillerTools::netMenu() {
@@ -530,7 +492,7 @@ void PN532KillerTools::netMenu() {
                                 WiFi.getMode() == WIFI_AP_STA)
                               enableUdpDataTransfer();
                             else
-                              udpWifiSelectMenu();
+                              wifiSelectMenu(false);
                           }
                         }});
   netOptions.push_back({_tcpEnabled ? "TCP:ON" : "TCP:OFF", [&]() {
@@ -542,15 +504,15 @@ void PN532KillerTools::netMenu() {
                                 WiFi.getMode() == WIFI_AP_STA)
                               enableTcpDataTransfer();
                             else
-                              udpWifiSelectMenu();
+                              wifiSelectMenu(true);
                           }
                         }});
-  netOptions.push_back({"Return", [&]() { mainMenu(); }});
+  netOptions.push_back({"Voltar", [&]() { mainMenu(); }});
   loopOptions(netOptions);
 }
 void PN532KillerTools::readerMenu() {
-  options = {{"Scan UID", [&]() { readTagUid(); }},
-             {"Return", [&]() { setReaderMode(); }}};
+  options = {{"Ler UID", [&]() { readTagUid(); }},
+             {"Voltar", [&]() { setReaderMode(); }}};
 
   loopOptions(options);
 }
@@ -572,7 +534,7 @@ void PN532KillerTools::emulatorMenu() {
                 _tagType = PN532KillerCmd::TagType::ISO15693;
                 setEmulatorNextSlot(false, true);
               }},
-             {"Return", [&]() { return; }}};
+             {"Voltar", [&]() { return; }}};
 
   loopOptions(options);
 }
@@ -588,7 +550,7 @@ void PN532KillerTools::snifferMenu() {
                 _snifferType = PN532KillerCmd::SnifferType::MFKey64;
                 setSnifferMode();
               }},
-             {"Return", [&]() { return; }}};
+             {"Voltar", [&]() { return; }}};
 
   loopOptions(options);
 }
@@ -596,14 +558,14 @@ void PN532KillerTools::snifferMenu() {
 void PN532KillerTools::setSnifferMode() {
   _workMode = PN532KillerCmd::WorkMode::Sniffer;
   displayBanner();
-  printSubtitle("Sniffer Mode");
+  printSubtitle("Modo Sniffer");
   _pn532Killer.setSnifferMode(_snifferType);
   String tagType = "MFC 1K";
   String snifferType = "";
   if (_snifferType == PN532KillerCmd::SnifferType::MFKey32v2) {
     drawMfkey32Icon(tftWidth / 4 - 40, (tftHeight) / 2 - 5);
     snifferType = "MFKey32v2";
-    printCenterFootnote("Press Next to set UID");
+    printCenterFootnote("[Prox] define o UID");
   } else {
     drawMfkey64Icon(tftWidth / 4 - 40, (tftHeight) / 2 - 5);
     snifferType = "MFKey64";
@@ -616,7 +578,7 @@ void PN532KillerTools::setSnifferMode() {
 }
 
 void PN532KillerTools::setSnifferUid() {
-  displayInfo("Scanning UID...");
+  displayInfo("Lendo UID...");
   _pn532Killer.setNormalMode();
   TagTechnology::Iso14aTagInfo hf14aTagInfo = _pn532Killer.hf14aScan();
   if (!hf14aTagInfo.uid.empty()) {
@@ -626,12 +588,12 @@ void PN532KillerTools::setSnifferUid() {
     setSnifferMode();
     return;
   }
-  displayError("No tag found");
+  displayError("Nenhuma tag encontrada");
 }
 
 void PN532KillerTools::setReaderMode() {
   displayBanner();
-  printSubtitle("Reader Mode");
+  printSubtitle("Modo Leitor");
   // Regular PN532 does not display ISO15693 text (if not supported)
   drawCreditCard(tftWidth / 4 - 40, (tftHeight) / 2 - 10);
   tft.setTextSize(FM);
@@ -641,7 +603,7 @@ void PN532KillerTools::setReaderMode() {
     tft.setCursor(tftWidth / 2 - 20, tftHeight / 2 + FM * 10);
     tft.print("ISO15693");
   }
-  printCenterFootnote("Press OK to select mode");
+  printCenterFootnote("[OK] escolhe o modo");
   _pn532Killer.setNormalMode();
 }
 
@@ -649,8 +611,8 @@ void PN532KillerTools::readTagUid() {
   _workMode = PN532KillerCmd::WorkMode::Reader;
   _pn532Killer.setNormalMode();
   displayBanner();
-  printSubtitle("UID Reader");
-  printCenterFootnote("Scanning ISO14443...");
+  printSubtitle("Leitor de UID");
+  printCenterFootnote("Lendo ISO14443...");
   auto hf14aTagInfo = _pn532Killer.hf14aScan();
   bool tagFound = false;
   if (!hf14aTagInfo.uid.empty()) {
@@ -659,7 +621,7 @@ void PN532KillerTools::readTagUid() {
     playUidFoundSound(); // Play sound when UID is found
   }
   if (_isPn532killer && !tagFound) {
-    printCenterFootnote("Scanning ISO15693...");
+    printCenterFootnote("Lendo ISO15693...");
     auto hf15TagInfo = _pn532Killer.hf15Scan();
     if (!hf15TagInfo.uid.empty()) {
       printUid("ISO15693", hf15TagInfo.uid_hex.c_str());
@@ -668,10 +630,10 @@ void PN532KillerTools::readTagUid() {
     }
   }
   if (tagFound) {
-    printCenterFootnote("Press Next/Down to scan again");
+    printCenterFootnote("[Prox] le de novo");
     return;
   }
-  displayError("No tag found");
+  displayError("Nenhuma tag encontrada");
 }
 
 void PN532KillerTools::printUid(const char *protocol, const char *uid) {
@@ -710,7 +672,7 @@ void PN532KillerTools::setEmulatorNextSlot(bool reverse, bool redrawTypeName) {
 
   if (redrawTypeName) {
     displayBanner();
-    printSubtitle("Emulator Mode");
+    printSubtitle("Modo Emulador");
     drawCreditCard(tftWidth / 4 - 40, (tftHeight) / 2 - 5);
     tft.setTextSize(FM);
     String typeName;
@@ -728,7 +690,7 @@ void PN532KillerTools::setEmulatorNextSlot(bool reverse, bool redrawTypeName) {
       typeName = "EM4100";
       break;
     default:
-      typeName = "Unknown";
+      typeName = "Desconhecido";
       break;
     }
     tft.setCursor(tftWidth / 2 - 20, tftHeight / 2 + 5);
@@ -796,7 +758,7 @@ bool PN532KillerTools::enableBleDataTransfer() {
   BLEDevice::init("WILLY-PN532-BLE");
   pServer = BLEDevice::createServer();
   if (!pServer) {
-    displayError("BLE Server Fail");
+    displayError("Falha servidor BLE");
     return false;
   }
 
@@ -805,7 +767,7 @@ bool PN532KillerTools::enableBleDataTransfer() {
 
   pService = pServer->createService("0000fff0-0000-1000-8000-00805f9b34fb");
   if (!pService) {
-    displayError("BLE Service Fail");
+    displayError("Falha servico BLE");
     return false;
   }
 
@@ -814,7 +776,7 @@ bool PN532KillerTools::enableBleDataTransfer() {
       NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY);
 
   if (!pTxCharacteristic) {
-    displayError("BLE TX Fail");
+    displayError("Falha BLE TX");
     return false;
   }
 
@@ -823,7 +785,7 @@ bool PN532KillerTools::enableBleDataTransfer() {
       NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_NR);
 
   if (!pRxCharacteristic) {
-    displayError("BLE RX Fail");
+    displayError("Falha BLE RX");
     return false;
   }
 
@@ -842,7 +804,7 @@ bool PN532KillerTools::enableBleDataTransfer() {
   pAdvertising->start();
 
   bleDataTransferEnabled = true;
-  displayInfo("BLE Enabled");
+  displayInfo("BLE ligado");
   delay(100);
   return true;
 }
@@ -867,7 +829,7 @@ bool PN532KillerTools::disableBleDataTransfer() {
 
   bleDataTransferEnabled = false;
   BLEConnected = false;
-  displayInfo("BLE Disabled");
+  displayInfo("BLE desligado");
   delay(100);
   return true;
 }
@@ -878,11 +840,11 @@ bool PN532KillerTools::enableUdpDataTransfer() {
   // Ensure WiFi active
   if (!(WiFi.isConnected() || WiFi.getMode() == WIFI_AP ||
         WiFi.getMode() == WIFI_AP_STA)) {
-    displayError("No WiFi");
+    displayError("Sem WiFi");
     return false;
   }
   if (!_udp.begin(18888)) {
-    displayError("UDP Fail");
+    displayError("Falha UDP");
     return false;
   }
   _udpEnabled = true;
@@ -891,7 +853,7 @@ bool PN532KillerTools::enableUdpDataTransfer() {
 
   // UI display
   displayBanner();
-  printSubtitle("UDP Reader Mode");
+  printSubtitle("Leitor via UDP");
 
   IPAddress ip;
   if (WiFi.isConnected()) {
@@ -902,7 +864,7 @@ bool PN532KillerTools::enableUdpDataTransfer() {
     ip = IPAddress(0, 0, 0, 0);
   }
   String ipLine = String("UDP:") + ip.toString();
-  String portLine = String("Port: 18888");
+  String portLine = String("Porta: 18888");
 
   tft.setTextSize(FM);
   int margin = tftWidth / 16;
@@ -917,7 +879,7 @@ bool PN532KillerTools::enableUdpDataTransfer() {
   tft.print(ipLine);
   tft.setCursor(margin, baseY + FM * 12);
   tft.print(portLine);
-  printCenterFootnote("Waiting for UDP client...");
+  printCenterFootnote("Aguardando cliente UDP...");
 
   delay(150);
   return true;
@@ -929,7 +891,7 @@ bool PN532KillerTools::disableUdpDataTransfer() {
   _udp.stop();
   _udpEnabled = false;
   _udpHasRemote = false;
-  displayInfo("UDP Off");
+  displayInfo("UDP desligado");
   delay(100);
   return true;
 }
@@ -939,7 +901,7 @@ bool PN532KillerTools::enableTcpDataTransfer() {
     return true;
   if (!(WiFi.isConnected() || WiFi.getMode() == WIFI_AP ||
         WiFi.getMode() == WIFI_AP_STA)) {
-    displayError("No WiFi");
+    displayError("Sem WiFi");
     return false;
   }
   _tcpServer.begin();
@@ -949,7 +911,7 @@ bool PN532KillerTools::enableTcpDataTransfer() {
   _tcpLastPacketMs = millis();
 
   displayBanner();
-  printSubtitle("TCP Reader Mode");
+  printSubtitle("Leitor via TCP");
   IPAddress ip = WiFi.isConnected() ? WiFi.localIP() : WiFi.softAPIP();
   tft.setTextSize(FM);
   int margin = tftWidth / 16;
@@ -963,8 +925,8 @@ bool PN532KillerTools::enableTcpDataTransfer() {
   tft.setCursor(margin, baseY);
   tft.print(String("TCP:") + ip.toString());
   tft.setCursor(margin, baseY + FM * 12);
-  tft.print("Port: 18889");
-  printCenterFootnote("Waiting TCP client...");
+  tft.print("Porta: 18889");
+  printCenterFootnote("Aguardando cliente TCP...");
   delay(150);
   return true;
 }
@@ -977,40 +939,33 @@ bool PN532KillerTools::disableTcpDataTransfer() {
   _tcpServer.stop();
   _tcpEnabled = false;
   _tcpHasClient = false;
-  displayInfo("TCP Off");
+  displayInfo("TCP desligado");
   delay(100);
   return true;
 }
 
-void PN532KillerTools::udpWifiSelectMenu() {
-  if (WiFi.isConnected() || WiFi.getMode() == WIFI_AP ||
-      WiFi.getMode() == WIFI_AP_STA) {
-    enableUdpDataTransfer();
-    return;
-  }
+void PN532KillerTools::wifiSelectMenu(bool tcp) {
   displayBanner();
-  printSubtitle("UDP Network");
-  printCenterFootnote("Select WiFi mode");
-  std::vector<Option> selOptions;
-  selOptions.push_back({"My Network", [&]() {
-                          displayInfo("Connecting...");
-                          uint32_t t = millis();
-                          while (!WiFi.isConnected() && millis() - t < 5000)
-                            delay(100);
-                          if (!WiFi.isConnected()) {
-                            displayError("Fail WiFi");
-                            return;
-                          }
-                          enableUdpDataTransfer();
-                        }});
-  selOptions.push_back({"AP Mode", [&]() {
-                          displayInfo("Starting AP...");
-                          WiFi.mode(WIFI_AP);
-                          WiFi.softAP("WILLY-UDP", "", 6);
-                          delay(200);
-                          enableUdpDataTransfer();
-                        }});
-  selOptions.push_back({"Return", [&]() { return; }});
+  printSubtitle(tcp ? "Rede TCP" : "Rede UDP");
+  printCenterFootnote("Escolha a rede");
+  bool connected = false;
+  std::vector<Option> selOptions = {
+      {"Minha rede", [&]() { connected = wifiConnectMenu(); }},
+      {"Criar rede",
+       [&]() {
+         displayInfo("Criando rede...");
+         WiFi.mode(WIFI_AP);
+         connected = WiFi.softAP(tcp ? "WILLY-TCP" : "WILLY-UDP", "", 6);
+         delay(200);
+       }},
+      {"Voltar", [&]() {}},
+  };
   loopOptions(selOptions);
+  if (!connected)
+    return;
+  if (tcp)
+    enableTcpDataTransfer();
+  else
+    enableUdpDataTransfer();
 }
 #endif

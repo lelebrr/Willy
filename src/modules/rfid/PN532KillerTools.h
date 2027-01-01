@@ -44,6 +44,7 @@ private:
     void setSnifferUid();
     void mainMenu();
     void failedInitMenu();
+    void addCommonOptions();
     void netMenu();
     void emulatorMenu();
     void snifferMenu();
@@ -59,7 +60,7 @@ private:
     bool disableTcpDataTransfer();
 
     void drainUartToUdp(bool log = true);
-    void udpWifiSelectMenu();
+    void wifiSelectMenu(bool tcp);
     void sendUdpToPn532(const uint8_t *data, int len);
     void sendTcpToPn532(const uint8_t *data, int len);
 

@@ -19,12 +19,15 @@ void EMVReader::setup() {
     _rfid = new PN532(PN532::CONNECTION_TYPE::SPI);
     break;
   default: {
-    Serial.println("EMVReader: Unsupported RFID module for EMV reading.");
+    displayError("Precisa do modulo PN532", true);
     return;
   }
   }
 
-  _rfid->begin();
+  if (!_rfid->begin()) {
+    displayError("PN532 nao encontrado", true);
+    return;
+  }
   nfc = &(_rfid->nfc);
 
   displayInfo("Aguardando cartao EMV...");
@@ -33,73 +36,41 @@ void EMVReader::setup() {
     return;
   display_emv(card);
   card.free_resources();
+}
 
-  free(card.pan);
-  free(card.validfrom);
-  free(card.validto);
-  free(card.aid);
+static uint8_t *copy_bytes(const uint8_t *data, size_t size) {
+  uint8_t *copy = (uint8_t *)malloc(size);
+  if (copy)
+    memcpy(copy, data, size);
+  return copy;
 }
 
 void EMVReader::parse_pan(std::vector<uint8_t> *afl_content, EMVCard *card) {
-  auto pos = find(afl_content->begin(), afl_content->end(), 0x5A);
-  if (pos == afl_content->end()) {
-    Serial.println("[EMVReader] PAN tag não encontrada");
+  const size_t pos = std::find(afl_content->begin(), afl_content->end(), 0x5A) -
+                     afl_content->begin();
+  if (pos + 1 >= afl_content->size())
     return;
-  }
-  uint8_t len = *(pos + 1);
-  if (len == 0 || len > 20) { // Validação básica
-    Serial.println("[EMVReader] Tamanho PAN inválido");
+  const size_t len = afl_content->at(pos + 1);
+  if (len == 0 || len > 10 || pos + 2 + len > afl_content->size())
     return;
-  }
-  uint8_t pan_begin = (uint8_t)distance(afl_content->begin(), pos) + 2;
-  if (pan_begin + len > afl_content->size()) {
-    Serial.println("[EMVReader] Dados PAN insuficientes");
-    return;
-  }
-  card->pan = (uint8_t *)malloc(len);
-  if (!card->pan) {
-    Serial.println("[EMVReader] Falha ao alocar memória para PAN");
-    return;
-  }
-  Serial.printf("[EMVReader] Alocado PAN de tamanho %d\n", len);
-  memcpy(card->pan, &afl_content->data()[pan_begin], len);
-  card->pan_len = len;
+  card->pan = copy_bytes(afl_content->data() + pos + 2, len);
+  card->pan_len = card->pan ? len : 0;
 }
 
-void EMVReader::parse_validfrom(std::vector<uint8_t> *afl_content,
-                                EMVCard *card) {
-  bool found = false;
-  for (size_t i = 0; i < afl_content->size() && !found; i++) {
-    if (afl_content->at(i) == 0x5F && afl_content->at(i + 1) == 0x25) {
-      size_t begin = i + 3; // The format is 0x5F 0x25 SIZE DATA so skip 3 bytes
-      card->validfrom = (uint8_t *)malloc(2);
-      // The format in card is YEAR/MONTH but I want MONTH/YEAR since is the
-      // standard format
-      card->validfrom[0] = afl_content->at(begin + 1);
-      card->validfrom[1] = afl_content->at(begin);
-      found = true;
+// Finds 5F <tag> SIZE YEAR MONTH and returns MONTH/YEAR, the order printed on
+// the card. Null when the record does not have it.
+static uint8_t *find_date(const std::vector<uint8_t> &content, uint8_t tag) {
+  for (size_t i = 0; i + 4 < content.size(); i++) {
+    if (content[i] == 0x5F && content[i + 1] == tag) {
+      const uint8_t date[] = {content[i + 4], content[i + 3]};
+      return copy_bytes(date, sizeof(date));
     }
   }
-}
-
-void EMVReader::parse_validto(std::vector<uint8_t> *afl_content,
-                              EMVCard *card) {
-  bool found = false;
-  for (size_t i = 0; i < afl_content->size() && !found; i++) {
-    if (afl_content->at(i) == 0x5F && afl_content->at(i + 1) == 0x24) {
-      size_t begin = i + 3; // The format is 0x5F 0x24 SIZE DATA so skip 3 bytes
-      card->validto = (uint8_t *)malloc(2);
-      // The format in card is YEAR/MONTH but I want MONTH/YEAR since is the
-      // standard format
-      card->validto[0] = afl_content->at(begin + 1);
-      card->validto[1] = afl_content->at(begin);
-      found = true;
-    }
-  }
+  return nullptr;
 }
 
 std::vector<uint8_t> EMVReader::emv_ask_for_aid() {
-  uint8_t uid[7];
+  uint8_t uid[10];
   uint8_t len;
   uint8_t response[240];
   uint8_t response_len = 0;
@@ -123,7 +94,7 @@ std::vector<uint8_t> EMVReader::emv_ask_for_aid() {
         BerTlv Tlv;
         Tlv.SetTlv(response_vector);
         if (Tlv.GetValue("4F", &aid) != OK) { // Application ID
-          Serial.println("Can't get aidFeliCa");
+          Serial.println("Can't get AID");
           aid.clear();
         }
         Serial.println("Success AID");
@@ -164,7 +135,7 @@ std::vector<uint8_t> EMVReader::emv_ask_for_pdol(std::vector<uint8_t> *aid) {
   /* ------------------- AID -----------------*/
   uint8_t ask_for_pdol[] = {0x00, 0xa4, 0x04, 0x00, 0x07, 0x00, 0x00,
                             0x00, 0x00, 0x00, 0x00, 0x90, 0x00};
-  memcpy(ask_for_pdol + 5, aid->data(), 7);
+  memcpy(ask_for_pdol + 5, aid->data(), std::min<size_t>(aid->size(), 7));
 
   if (nfc->EMVinDataExchange(ask_for_pdol, sizeof(ask_for_pdol), response,
                              &response_len)) {
@@ -224,26 +195,21 @@ void EMVReader::emv_read_visa(std::vector<uint8_t> *pdol_data, EMVCard *card) {
     BerTlv Tlv;
     Tlv.SetTlv(response_vector);
     std::vector<uint8_t> container;
-    if (Tlv.GetValue("57", &container) != OK) {
+    if (Tlv.GetValue("57", &container) != OK || container.size() < 11) {
       Serial.println("Can't get Track 2 Equivalent Data(PAN for VISA)");
     } else {
       Serial.println("PAN found in Track 2 Equivalent Data");
-      card->pan = (uint8_t *)malloc(8);
-      memcpy(card->pan, container.data(),
-             8 * sizeof(uint8_t)); // Copy data from TLV to struct
-      card->pan_len = 8;
+      card->pan = copy_bytes(container.data(), 8);
+      card->pan_len = card->pan ? 8 : 0;
 
       // Index 8 is separator 'D' and first digit of ValidTo month
       // Index 9 is second digit of ValidTo month and first digit of ValidTo
       // year Index 10 is second digit of ValidTo year and first digit of
       // Service Code
-      card->validto = (uint8_t *)malloc(2);
-      card->validto[0] =
-          ((container[9] & 0x0F) << 4) + ((container[10] & 0xF0) >> 4);
-      card->validto[1] =
-          ((container[8] & 0x0F) << 4) + ((container[9] & 0xF0) >> 4);
-
-      container.clear();
+      const uint8_t validto[] = {
+          (uint8_t)(container[9] << 4 | container[10] >> 4),
+          (uint8_t)(container[8] << 4 | container[9] >> 4)};
+      card->validto = copy_bytes(validto, sizeof(validto));
     }
   }
 }
@@ -283,54 +249,28 @@ std::vector<uint8_t> EMVReader::emv_read_record(uint8_t p1, uint8_t p2) {
 }
 
 void EMVReader::read_afl(EMVCard *card, std::vector<uint8_t> *afl) {
-  for (size_t i = 0; i < afl->size(); i += 4) {
-    uint8_t sfi = (afl->at(i) >> 3); // Get SFI from AFL entry
-    uint8_t record_start = afl->at(i + 1);
+  for (size_t i = 0; i + 1 < afl->size() && !card->pan; i += 4) {
+    const uint8_t sfi = afl->at(i) >> 3; // Get SFI from AFL entry
+    const uint8_t record_start = afl->at(i + 1);
 
     std::vector<uint8_t> afl_content =
         emv_read_record(record_start, (sfi << 3) | 0b00000100);
-    if (!afl_content.empty()) {
-      BerTlv Tlv;
-      Tlv.SetTlv(afl_content);
-      std::vector<uint8_t> container;
-      if (Tlv.GetValue("5A", &container) !=
-          OK) { // Get PAN(Credit Card Number). If TLV is corrupted(happens
-                // often with PN532) fallback to a workaround to find
-                // information
-        parse_pan(&afl_content, card);
-        parse_validfrom(&afl_content, card);
-        parse_validto(&afl_content, card);
-        Serial.println("PAN parsed with workaround");
-        return;
-      } else {
-        memcpy(card->pan, container.data(),
-               container.size()); // Copy data from TLV to struct
-        container.clear();
-        if (Tlv.GetValue("5F25", &container) != OK) { // Get ValidFrom date
-          parse_validfrom(&afl_content, card);
-          parse_validto(&afl_content, card);
-        } else {
-          memcpy(card->validfrom, container.data(), container.size());
-          if (Tlv.GetValue("5F24", &container) != OK) { // Get ValidTo date
-            parse_validto(&afl_content, card);
-          } else {
-            memcpy(card->validto, container.data(), container.size());
-          }
-        }
-        Serial.println("PAN parsed without workaround");
-        return;
-      }
+    if (afl_content.empty())
+      continue;
 
-      if (Tlv.GetValue("5A", &container) == OK) { // Get PAN(Credit Card Number)
-        card->pan = (uint8_t *)malloc(container.size());
-        memcpy(card->pan, container.data(),
-               container.size()); // Copy data from TLV to struct
-        card->pan_len = container.size();
-        Serial.println("PAN parsed without workaround");
-        return;
-      }
+    BerTlv Tlv;
+    Tlv.SetTlv(afl_content);
+    std::vector<uint8_t> container;
+    if (Tlv.GetValue("5A", &container) == OK && !container.empty()) {
+      card->pan = copy_bytes(container.data(), container.size());
+      card->pan_len = card->pan ? container.size() : 0;
     } else {
-      Serial.println("Can't parse AFL data for P2");
+      // The TLV is often corrupted with the PN532: look for the tag itself
+      parse_pan(&afl_content, card);
+    }
+    if (card->pan) {
+      card->validfrom = find_date(afl_content, 0x25);
+      card->validto = find_date(afl_content, 0x24);
     }
   }
 }
@@ -362,8 +302,8 @@ EMVCard EMVReader::read_emv_card() {
     Serial.println("Can't read card");
   } else {
     // Copy AID to result card
-    res.aid = (uint8_t *)malloc(aid.size());
-    memcpy(res.aid, aid.data(), aid.size());
+    aid.resize(7); // the size compared with the known ones
+    res.aid = copy_bytes(aid.data(), aid.size());
 
     // Initialize Application Process
     std::vector<uint8_t> pdol =
@@ -377,7 +317,7 @@ EMVCard EMVReader::read_emv_card() {
         // Read Application data
         read_afl(&res, &afl); // Read AFL
       } else {
-        Serial.println("Nao foi possivel obter ID AFL");
+        Serial.println("Nao foi possivel obter AFL");
       }
     } else {
       if (is_visa(&res)) {
@@ -387,15 +327,6 @@ EMVCard EMVReader::read_emv_card() {
       } else {
         Serial.println(
             "Cartao nao-VISA com PDOL detectado, ainda nao suportado");
-        // std::vector<uint8_t> afl = emv_get_processing_options(&pdol);
-
-        // std::vector<uint8_t> afl = emv_get_processing_options_no_pdol();
-        // if (!afl.empty()) {
-        //     read_afl(&res, &afl);
-        //     Serial.println("Got AFL with PDOL");
-        // } else {
-        //     Serial.println("Can't get AFL with PDOL");
-        // }
       }
     }
   }
@@ -458,7 +389,7 @@ void EMVReader::display_emv(EMVCard card) {
       issuedate.insert(issuedate.begin() + 2, '/');
       padprintln(issuedate.c_str());
     } else {
-      padprintln("Unknown issue date");
+      padprintln("Data de emissao desconhecida");
     }
 
     if (card.validto != nullptr) {

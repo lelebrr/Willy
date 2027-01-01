@@ -1,9 +1,11 @@
 #ifndef LITE_VERSION
 #include "pn532ble.h"
-#include "apdu.h"
 #include "core/display.h"
 #include "core/mykeyboard.h"
 #include "core/sd_functions.h"
+#include "ndef_t4t.h"
+#include "tag_dump.h"
+#include "tag_layout.h"
 
 Pn532ble::Pn532ble() { setup(); }
 
@@ -103,7 +105,7 @@ void Pn532ble::selectMode() {
       options.push_back({"Salvar Dump", [this]() { saveDumpMenu(); }});
     };
   }
-  options.push_back({"Caregar Dump", [this]() { loadDumpMenu(); }});
+  options.push_back({"Carregar Dump", [this]() { loadDumpMenu(); }});
   options.push_back({"Voltar", [this]() { setMode(STANDBY_MODE); }});
 
   loopOptions(options);
@@ -128,15 +130,15 @@ void Pn532ble::scanTagMenu() {
 
 void Pn532ble::readTagMenu() {
   options = {
-      {"Read MFC", [this]() { setMode(HF_MF_READ_MODE); }},
-      {"Read MFU", [this]() { setMode(HF_MFU_READ_MODE); }},
+      {"Ler MFC", [this]() { setMode(HF_MF_READ_MODE); }},
+      {"Ler MFU", [this]() { setMode(HF_MFU_READ_MODE); }},
   };
 
   if (pn532_ble.isPN532Killer()) {
     options.push_back(
-        {"Read ISO15693", [this]() { setMode(HF_ISO15693_READ_MODE); }});
+        {"Ler ISO15693", [this]() { setMode(HF_ISO15693_READ_MODE); }});
     options.push_back(
-        {"Read EM4100", [this]() { setMode(LF_EM4100_SCAN_MODE); }});
+        {"Ler EM4100", [this]() { setMode(LF_EM4100_SCAN_MODE); }});
   }
 
   options.push_back({"Voltar", [this]() { selectMode(); }});
@@ -167,7 +169,7 @@ void Pn532ble::writeDumpMenu() {
 
 void Pn532ble::saveDumpMenu() {
   options = {};
-  if (mfd.size() == 320 || mfd.size() == 1024 || mfd.size() == 4096) {
+  if (mfd.size() > 0) {
     options.push_back({"Salvar dump MFC", [this]() {
                          String fileName = saveHfDumpBinFile(
                              mfd, pn532_ble.hf14aTagInfo.uid_hex, "mf-");
@@ -221,20 +223,29 @@ void Pn532ble::loadDumpMenu() {
 
 void Pn532ble::loadNdefEmulateMenu() {
   String prefix = "";
+  bool chosen = false;
+  auto choose = [&](const char *text) {
+    prefix = text;
+    chosen = true;
+  };
 
   options = {
-      {"Visitar Willy", [&]() { prefix = "https://willy.computer"; }},
-      {"Abrir Url", [&]() { prefix = "https://"; }},
-      {"Ligacao", [&]() { prefix = "tel:"; }},
-      {"Enviar Email", [&]() { prefix = "mailto:"; }},
-      {"Customizado", [&]() { prefix = ""; }},
-      {"Voltar", [&]() { selectMode(); }},
+      {"Visitar Willy", [&]() { choose("https://github.com/lelebrr/Willy"); }},
+      {"Abrir Url", [&]() { choose("https://"); }},
+      {"Ligacao", [&]() { choose("tel:"); }},
+      {"Enviar Email", [&]() { choose("mailto:"); }},
+      {"Customizado", [&]() { choose(""); }},
+      {"Voltar", [&]() {}},
   };
   delay(200);
   loopOptions(options);
+  if (!chosen)
+    return setMode(STANDBY_MODE);
 
-  String ndef_data = keyboard(prefix, 255, "NDEF data:");
+  String ndef_data = keyboard(prefix, NdefUrlTag::MAX_URL, "URL da tag:");
   ndef_data.trim();
+  if (ndef_data.isEmpty() || ndef_data == "\x1B")
+    return setMode(STANDBY_MODE);
   emulationNdefData = ndef_data;
   setMode(HF_TG_INIT_AS_TARGET_MODE);
 }
@@ -257,11 +268,11 @@ void Pn532ble::setMode(AppMode mode) {
     }
     padprintln("");
     if (pn532_ble.isConnected()) {
-      padprintln("[c] - Read Mifare Classic");
-      padprintln("[u] - Read Mifare Ultralight");
+      padprintln("[c] - Ler Mifare Classic");
+      padprintln("[u] - Ler Mifare Ultralight");
     }
     if (pn532_ble.isPN532Killer()) {
-      padprintln("[i] - Read ISO15693");
+      padprintln("[i] - Ler ISO15693");
     }
 #endif
     break;
@@ -274,9 +285,6 @@ void Pn532ble::setMode(AppMode mode) {
     break;
   case HF_14A_SCAN_MODE:
     hf14aScan();
-    break;
-  case HF_14B_SCAN_MODE:
-    padprintln("Modo scan nao suportado");
     break;
   case HF_15_SCAN_MODE:
     hf15Scan();
@@ -325,7 +333,7 @@ void Pn532ble::displayBanner() {
 
 void Pn532ble::showDeviceInfo() {
   displayBanner();
-  padprintln("Devices: " + String(pn532_ble.getName().c_str()));
+  padprintln("Dispositivo: " + String(pn532_ble.getName().c_str()));
   pn532_ble.setNormalMode();
   bool res = pn532_ble.getVersion();
   if (!res) {
@@ -335,7 +343,7 @@ void Pn532ble::showDeviceInfo() {
   }
   uint8_t *version = pn532_ble.cmdResponse.data;
   uint8_t dataSize = pn532_ble.cmdResponse.dataSize;
-  String versionStr = "Version: ";
+  String versionStr = "Versao: ";
   for (size_t i = 0; i < (size_t)dataSize; i++) {
     versionStr += version[i] < 0x10 ? " 0" : " ";
     versionStr += String(version[i], HEX);
@@ -359,7 +367,7 @@ void Pn532ble::hf14aScan() {
     displayError("Nao eh Tag ISO14443A");
   } else {
     padprintln("------------");
-    padprintln("Type: " + tagInfo.type);
+    padprintln("Tipo: " + tagInfo.type);
     padprintln("UID:  " + tagInfo.uid_hex);
     padprintln("ATQA: " + tagInfo.atqa_hex);
     padprintln("SAK:  " + tagInfo.sak_hex);
@@ -398,7 +406,7 @@ void Pn532ble::hf15Scan() {
     padprintln("DSFID: " + String(tagInfo.dsfid, HEX));
     padprintln("AFI:   " + String(tagInfo.afi, HEX));
     padprintln("ICRef: " + String(tagInfo.icRef, HEX));
-    padprintln("BlockSize: " + String(tagInfo.blockSize));
+    padprintln("Blocos: " + String(tagInfo.blockSize));
   }
 }
 
@@ -418,7 +426,10 @@ void Pn532ble::lfScan() {
   } else {
     padprintln("------------");
     padprintln("UID: " + tagInfo.uid_hex);
-    padprintln("ID:  " + String(abs(tagInfo.id_dec)));
+    // The number printed on the card: the 4 bytes after the version
+    const uint32_t id = (uint32_t)tagInfo.uid[1] << 24 | tagInfo.uid[2] << 16 |
+                        tagInfo.uid[3] << 8 | tagInfo.uid[4];
+    padprintln("ID:  " + String(id));
   }
 }
 
@@ -431,6 +442,83 @@ void updateArea(ScrollableTextArea &area) {
   area.draw();
 }
 
+// Shows a new line at the bottom of the area
+static void logLine(ScrollableTextArea &area, const String &text) {
+  area.addLine(text);
+  area.scrollDown();
+  area.draw();
+}
+
+// Keeps the result on screen, with scrolling, until [OK] or [ESC]
+static void waitClose(ScrollableTextArea &area) {
+  logLine(area, "------------");
+  while (check(SelPress)) {
+    updateArea(area);
+    yield();
+  }
+  while (!check(SelPress) && !check(EscPress)) {
+    updateArea(area);
+    yield();
+  }
+}
+
+static String bytesToHex(const uint8_t *data, size_t size) {
+  String text;
+  char hex[3];
+  for (size_t i = 0; i < size; i++) {
+    snprintf(hex, sizeof(hex), "%02X", data[i]);
+    text += hex;
+  }
+  return text;
+}
+
+static std::vector<uint8_t> hexToBytes(const std::string &hex) {
+  std::vector<uint8_t> bytes;
+  for (size_t i = 0; i + 1 < hex.size(); i += 2)
+    bytes.push_back(strtoul(hex.substr(i, 2).c_str(), NULL, 16));
+  return bytes;
+}
+
+// The library gives back the previous answer when a command fails, so the
+// answer is cleared first. `response` is status + data (+ CRC when raw).
+bool Pn532ble::readBlock(uint8_t block, uint8_t *data) {
+  pn532_ble.cmdResponse.dataSize = 0;
+  const std::vector<uint8_t> response = pn532_ble.mfRdbl(block);
+  if (response.size() < 17 || response[0] != 0x00)
+    return false;
+  memcpy(data, response.data() + 1, 16);
+  return true;
+}
+
+bool Pn532ble::sendRaw(const std::vector<uint8_t> &command, uint8_t *data) {
+  pn532_ble.cmdResponse.dataSize = 0;
+  const std::vector<uint8_t> response = pn532_ble.sendData(command, true);
+  if (response.empty() || response[0] != 0x00 || (data && response.size() < 17))
+    return false;
+  if (data)
+    memcpy(data, response.data() + 1, 16);
+  return true;
+}
+
+// Opens the sector of `block` with a known key, left in pn532_ble.mifareKey
+bool Pn532ble::openSector(uint8_t block, bool useKeyA) {
+  auto opens = [&](const uint8_t *key) {
+    pn532_ble.hf14aScan(); // a refused key halts the card
+    if (pn532_ble.hf14aTagInfo.uid.size() < 4)
+      return false;
+    memmove(pn532_ble.mifareKey, key, 6);
+    pn532_ble.cmdResponse.dataSize = 0;
+    return pn532_ble.mfAuth(pn532_ble.hf14aTagInfo.uid, block,
+                            pn532_ble.mifareKey, useKeyA);
+  };
+  if (opens(pn532_ble.mifareKey)) // usually the same in every sector
+    return true;
+  for (const auto &key : known_mifare_keys())
+    if (opens(key.data()))
+      return true;
+  return false;
+}
+
 void Pn532ble::hf14aMfReadDumpMode() {
   displayBanner();
   padprintln("HF MFC Dump");
@@ -438,182 +526,118 @@ void Pn532ble::hf14aMfReadDumpMode() {
   pn532_ble.setNormalMode();
   PN532_BLE::Iso14aTagInfo tagInfo = pn532_ble.hf14aScan();
   if (tagInfo.uid.empty()) {
-    displayError("No tag found");
+    displayError("Nenhuma tag encontrada");
+    return;
+  }
+  const int sectorCount = TagLayout::classicSectors(tagInfo.sak);
+  if (!sectorCount) {
+    displayError("Nao e MIFARE Classic");
     return;
   }
   mfd.clear();
-  padprintln("UID:  " + tagInfo.uid_hex);
-  delay(200);
   drawMainBorder(true);
   ScrollableTextArea area(FP, 10, 28, tftWidth - 20, tftHeight - 38);
 
-  if (tagInfo.sak == 0x08 || tagInfo.sak == 0x09 || tagInfo.sak == 0x18) {
-    if (pn532_ble.isGen1A()) {
-      area.addLine("TYPE: " + tagInfo.type);
-      area.scrollDown();
-      area.draw();
-      area.addLine("UID:  " + tagInfo.uid_hex);
-      area.scrollDown();
-      area.draw();
-      area.addLine("MAGI: Gen1A");
-      area.scrollDown();
-      area.draw();
-      area.addLine("------------");
-      area.scrollDown();
-      area.draw();
-      for (uint8_t i = 0; i < 64; i++) {
-        uint8_t blockData[16];
-        std::vector<uint8_t> res = pn532_ble.sendData({0x30, i}, true);
-        if (res.size() < 18) {
-          displayError("Leitura falhou");
-          return;
-        }
-        String blockStr = String(i) + " ";
-        for (uint8_t j = 0; j < 16; j++) {
-          blockData[j] = res[j + 1];
-          mfd.push_back(blockData[j]);
-        }
+  const int blocks = TagLayout::firstBlock(sectorCount);
+  const bool gen1A = pn532_ble.isGen1A();
+  const bool gen4 = !gen1A && pn532_ble.isGen4(gen4pwd);
+  logLine(area, "TIPO: " + tagInfo.type);
+  logLine(area, "UID:  " + tagInfo.uid_hex);
+  if (gen1A || gen4)
+    logLine(area, gen1A ? "MAGI: Gen1A" : "MAGI: Gen4");
+  logLine(area, "------------");
 
-        for (uint8_t j = 0; j < 16; j++) {
-          blockStr += blockData[j] < 0x10 ? "0" : "";
-          blockStr += String(blockData[j], HEX);
-        }
-        area.addLine(blockStr);
-        area.scrollDown();
-        area.draw();
-      }
-      area.addLine("------------");
-      area.scrollDown();
-      area.draw();
-    } else if (pn532_ble.isGen4(gen4pwd)) {
-      delay(200);
-      area.addLine("TYPE: " + tagInfo.type);
-      area.scrollDown();
-      area.draw();
-      area.addLine("UID:  " + tagInfo.uid_hex);
-      area.scrollDown();
-      area.draw();
-      area.addLine("MAGI: Gen4");
-      area.scrollDown();
-      area.draw();
-      area.addLine("------------");
-      area.scrollDown();
-      area.draw();
-      uint8_t sectorCount = getMifareClassicSectorCount(tagInfo.sak);
-      for (uint8_t s = 0; s < sectorCount; s++) {
-        uint8_t sectorBlockIdex = (s < 32) ? s * 4 : 32 * 4 + (s - 32) * 16;
-        uint8_t sectorBlockSize = (s < 32) ? 4 : 16;
-        for (uint8_t i = 0; i < sectorBlockSize; i++) {
-          uint8_t blockIndex = sectorBlockIdex + i;
-          uint8_t blockData[16];
-          std::vector<uint8_t> res = pn532_ble.sendData(
-              {0xCF, 0x00, 0x00, 0x00, 0x00, 0xCE, blockIndex}, true);
-          if (res.size() < 18) {
-            displayError("Leitura falhou");
-            return;
-          }
-          String blockStr = String(blockIndex) + " ";
-          for (uint8_t j = 0; j < 16; j++) {
-            blockData[j] = res[j + 1];
-            mfd.push_back(blockData[j]);
-            blockStr += blockData[j] < 0x10 ? "0" : "";
-            blockStr += String(blockData[j], HEX);
-          }
-          area.addLine(blockStr);
-          area.scrollDown();
-          area.draw();
-        }
-      }
-      area.addLine("------------");
-      area.scrollDown();
-      area.draw();
-    } else {
-      tagInfo = pn532_ble.hf14aScan();
-      area.addLine("TYPE: " + tagInfo.type);
-      area.scrollDown();
-      area.draw();
-      area.addLine("UID:  " + tagInfo.uid_hex);
-      area.scrollDown();
-      area.draw();
-      area.addLine("------------");
-      area.scrollDown();
-      area.draw();
+  bool complete = true;
+  const std::vector<uint8_t> pwd = hexToBytes(gen4pwd);
+  auto addBlock = [&](int block, const uint8_t *data) {
+    mfd.insert(mfd.end(), data, data + 16);
+    logLine(area, String(block) + " " + bytesToHex(data, 16));
+  };
 
-      uint8_t sectorCount = getMifareClassicSectorCount(tagInfo.sak);
-      for (uint8_t s = 0; s < sectorCount; s++) {
-        pn532_ble.hf14aScan();
-        uint8_t sectorBlockIdex = (s < 32) ? s * 4 : 32 * 4 + (s - 32) * 16;
-        bool useKeyA = true;
-        bool authResult = pn532_ble.mfAuth(tagInfo.uid, sectorBlockIdex,
-                                           pn532_ble.mifareDefaultKey, useKeyA);
-        if (!authResult) {
-          useKeyA = false;
-          pn532_ble.hf14aScan();
-          authResult = pn532_ble.mfAuth(tagInfo.uid, sectorBlockIdex,
-                                        pn532_ble.mifareDefaultKey, useKeyA);
-        }
-        if (!authResult) {
-          displayError("Setor " + String(s) + " auth falhou");
-          continue;
-        }
-        uint8_t sectorBlockSize = (s < 32) ? 4 : 16;
-        for (uint8_t i = 0; i < sectorBlockSize; i++) {
-          uint8_t blockIndex = sectorBlockIdex + i;
-          uint8_t blockData[16];
-          std::vector<uint8_t> res = pn532_ble.mfRdbl(blockIndex);
-          if (res.size() < 16) {
-            area.addLine("Setor " + String(s) + " Bloco " + String(blockIndex) +
-                         " leitura falhou");
-            area.scrollDown();
-            area.draw();
-            continue;
-          }
-          String blockStr = String(blockIndex) + " ";
-          for (uint8_t j = 0; j < 16; j++) {
-            blockData[j] = res[j + 1];
-          }
-
-          if (i == sectorBlockSize - 1) {
-            if (useKeyA) {
-              for (uint8_t j = 0; j < 6; j++) {
-                blockData[j] = pn532_ble.mifareDefaultKey[j];
-              }
-            } else {
-              for (uint8_t j = 0; j < 6; j++) {
-                blockData[j + 10] = pn532_ble.mifareDefaultKey[j];
-              }
-            }
-          }
-
-          for (uint8_t j = 0; j < 16; j++) {
-            mfd.push_back(blockData[j]);
-            blockStr += blockData[j] < 0x10 ? "0" : "";
-            blockStr += String(blockData[j], HEX);
-          }
-          area.addLine(blockStr);
-          area.scrollDown();
-          area.draw();
-        }
-      }
-      area.addLine("------------");
-      area.scrollDown();
-      area.draw();
-    }
-    pn532_ble.wakeup();
-
-    while (check(SelPress)) {
-      updateArea(area);
-      yield();
-    }
-    while (!check(SelPress)) {
-      updateArea(area);
-      yield();
+  if (gen1A || gen4) { // magic cards answer without keys
+    for (int block = 0; block < blocks && complete; block++) {
+      uint8_t data[16];
+      std::vector<uint8_t> command = {0x30, (uint8_t)block};
+      if (gen4)
+        command = {0xCF, pwd[0], pwd[1], pwd[2], pwd[3], 0xCE, (uint8_t)block};
+      complete = sendRaw(command, data);
+      if (complete)
+        addBlock(block, data);
+      else
+        logLine(area, "Bloco " + String(block) + " leitura falhou");
     }
   } else {
-    area.addLine("Not Mifare Ultralight");
-    area.scrollDown();
-    area.draw();
+    for (int s = 0; s < sectorCount; s++) {
+      const int first = TagLayout::firstBlock(s);
+      const int trailer = first + TagLayout::sectorSize(s) - 1;
+
+      // Key B first: key A stays open for the reading
+      uint8_t keyB[6];
+      const bool hasB = openSector(first, false);
+      if (hasB)
+        memcpy(keyB, pn532_ble.mifareKey, 6);
+      bool useKeyA = true;
+      if (!openSector(first, true)) {
+        useKeyA = false;
+        if (!hasB || !openSector(first, false)) {
+          logLine(area, "Setor " + String(s) + ": nenhuma chave conhecida");
+          complete = false;
+          continue;
+        }
+      }
+
+      for (int block = first; block <= trailer; block++) {
+        uint8_t data[16];
+        if (!readBlock(block, data)) {
+          logLine(area, "Bloco " + String(block) + " leitura falhou");
+          complete = false;
+          break; // the card halted
+        }
+        if (block == trailer) { // the card hides its keys
+          if (useKeyA)
+            memcpy(data, pn532_ble.mifareKey, 6);
+          else
+            logLine(area, "Setor " + String(s) + ": chave A desconhecida");
+          if (hasB)
+            memcpy(data + 10, keyB, 6);
+          else if (!TagLayout::keyBReadable(data))
+            logLine(area, "Setor " + String(s) + ": chave B desconhecida");
+        }
+        addBlock(block, data);
+      }
+    }
   }
+
+  // The .bin file has no block numbers, so it only makes sense when complete
+  if (!complete) {
+    mfd.clear();
+    logLine(area, "Copia incompleta: nao da para salvar");
+  }
+  pn532_ble.wakeup();
+  waitClose(area);
+}
+
+// Reads every page the tag has. Each read returns 4 pages and the last one
+// goes around to page 0, so the real end is searched in the last group.
+std::vector<uint8_t> Pn532ble::readUltralight() {
+  std::vector<uint8_t> dump;
+  uint8_t data[16];
+  int page = 0;
+  while (page < 256 && readBlock(page, data)) {
+    dump.insert(dump.end(), data, data + 16);
+    page += 4;
+  }
+  pn532_ble.hf14aScan(); // a refused read halts the tag
+  if (page == 0)
+    return dump;
+  for (int last = page - 3; last < page && last < 256; last++) {
+    if (!readBlock(last, data)) {
+      dump.resize(last * 4);
+      pn532_ble.hf14aScan();
+      break;
+    }
+  }
+  return dump;
 }
 
 void Pn532ble::hf14aMfuReadDumpMode() {
@@ -623,95 +647,43 @@ void Pn532ble::hf14aMfuReadDumpMode() {
   pn532_ble.setNormalMode();
   PN532_BLE::Iso14aTagInfo tagInfo = pn532_ble.hf14aScan();
   if (tagInfo.uid.empty()) {
-    displayError("No tag found");
+    displayError("Nenhuma tag encontrada");
     return;
   }
-  mfd.clear();
-  padprintln("UID:  " + tagInfo.uid_hex);
-  delay(200);
+  if (tagInfo.sak != 0x00) {
+    displayError("Nao e Ultralight nem NTAG");
+    return;
+  }
   drawMainBorder(true);
-
   ScrollableTextArea area(FP, 10, 28, tftWidth - 20, tftHeight - 38);
 
-  if (tagInfo.sak == 0x00) {
-    mfud.clear();
-    area.addLine("TYPE: " + tagInfo.type);
-    area.scrollDown();
-    area.draw();
-    area.addLine("UID:  " + tagInfo.uid_hex);
-    area.scrollDown();
-    area.draw();
+  mfud = readUltralight();
+  const int pages = mfud.size() / 4;
+  const char *name = TagLayout::ultralightName(pages);
+  logLine(area, "TIPO: " + String(name ? name : tagInfo.type.c_str()));
+  logLine(area, "UID:  " + tagInfo.uid_hex);
+  logLine(area, "PAGINAS: " + String(pages));
+  if (!name)
+    logLine(area, "Tamanho incomum: pode ter area com senha");
+  logLine(area, "------------");
 
-    int max_block = 4;
-    int block = 0;
-    while (block < max_block) {
-      std::vector<uint8_t> res = pn532_ble.mfRdbl(block);
-      if (res.size() == 17) {
-        res.erase(res.begin());
-      }
-      if (block == 0 && res.size() == 16) {
-        max_block = res[14] * 2 + 9;
-        area.addLine("PAGE: " + String(max_block));
-        area.addLine("------------");
-        area.scrollDown();
-        area.draw();
-      }
-      if (res.size() == 16) {
-        for (int i = 0; i < 4; i++) {
-          int block_index = block + i;
-          String blockStr =
-              String(block_index < 10 ? "0" : "") + String(block_index) + " ";
-          for (int k = 0; k < 4; k++) {
-            uint8_t byteData = res[i * 4 + k];
-            mfud.push_back(byteData);
-            blockStr += byteData < 0x10 ? "0" : "";
-            blockStr += String(byteData, HEX);
-          }
-          blockStr += "  |  ";
-          if (block_index == 0) {
-            blockStr += "ID 0-2, BCC1";
-          } else if (block_index == 1) {
-            blockStr += "ID 3-6";
-          } else if (block_index == 2) {
-            blockStr += "BCC2,";
-          } else {
-            for (int k = 0; k < 4; k++) {
-              uint8_t byteData = res[i * 4 + k];
-              if (byteData >= 32 && byteData <= 126) {
-                blockStr += char(byteData);
-              } else {
-                blockStr += " ";
-              }
-            }
-          }
-
-          area.addLine(blockStr);
-          area.scrollDown();
-          area.draw();
-        }
-      } else {
-        padprintln("Bloco " + String(block) + " Falha na leitura");
-      }
-      block += 4;
-    }
-    area.addLine("------------");
-    area.scrollDown();
-    area.draw();
-    pn532_ble.wakeup();
-
-    while (check(SelPress)) {
-      updateArea(area);
-      yield();
-    }
-    while (!check(SelPress)) {
-      updateArea(area);
-      yield();
-    }
-  } else {
-    area.addLine("Not Mifare Ultralight");
-    area.scrollDown();
-    area.draw();
+  for (int page = 0; page < pages; page++) {
+    const uint8_t *data = mfud.data() + page * 4;
+    String line = (page < 10 ? "0" : "") + String(page) + " " +
+                  bytesToHex(data, 4) + "  |  ";
+    for (int k = 0; page > 2 && k < 4; k++)
+      line += data[k] >= 32 && data[k] <= 126 ? (char)data[k] : ' ';
+    logLine(area, line);
   }
+  if (pages > 16) {
+    const std::string ndef =
+        TagLayout::ndefText(mfud.data() + 16, mfud.size() - 16);
+    if (!ndef.empty())
+      logLine(area, ndef.c_str());
+  }
+
+  pn532_ble.wakeup();
+  waitClose(area);
 }
 
 void Pn532ble::hf14aMfuWriteDumpMode() {
@@ -724,64 +696,44 @@ void Pn532ble::hf14aMfuWriteDumpMode() {
     displayError("Nenhuma tag encontrada");
     return;
   }
-  padprintln("UID:  " + tagInfo.uid_hex);
-  padprintln("Tipo: " + tagInfo.type);
-  delay(200);
-  drawMainBorder(true);
-
-  ScrollableTextArea area(FP, 10, 28, tftWidth - 20, tftHeight - 38);
-  if (tagInfo.sak == 0x00) {
-    area.addLine("Gravar Mifare Ultralight");
-    area.addLine("------------");
-    area.scrollDown();
-    area.draw();
-    delay(200);
-    int max_block = 4;
-    int block = 0;
-    std::vector<uint8_t> first4Page = pn532_ble.mfRdbl(block);
-    if (first4Page.size() == 17) {
-      first4Page.erase(first4Page.begin());
-    }
-    if (first4Page.size() == 16) {
-      max_block = first4Page[14] * 2 + 9;
-    }
-
-    if (max_block > (int)(mfud.size() / 4)) {
-      displayError("Tamanho do dump nao suficiente");
-      return;
-    }
-
-    for (size_t i = 0; i < mfud.size(); i += 4) {
-      std::vector<uint8_t> data(mfud.begin() + i, mfud.begin() + i + 4);
-      bool res = pn532_ble.mfuWrbl(block, data);
-      if (res) {
-        area.addLine("Bloco " + String(block) + " grava. sucesso");
-      } else {
-        area.addLine("Bloco " + String(block) + " grava. falhou");
-      }
-      area.scrollDown();
-      area.draw();
-      block += 4;
-    }
-    area.addLine("------------");
-    area.scrollDown();
-    area.draw();
-
-    pn532_ble.wakeup();
-    while (check(SelPress)) {
-      updateArea(area);
-      yield();
-    }
-    while (!check(SelPress)) {
-      updateArea(area);
-      yield();
-    }
-  } else {
-    area.addLine("Not Mifare Ultralight");
-    area.scrollDown();
-    area.draw();
+  if (tagInfo.sak != 0x00) {
+    displayError("Nao e Ultralight nem NTAG");
+    return;
   }
+
+  auto userEnd = [](const std::vector<uint8_t> &dump) {
+    return dump.size() < 16 ? 0
+                            : TagLayout::userEnd(dump.size() / 4, &dump[12]);
+  };
+  const int end = userEnd(mfud);
+  if (end > userEnd(readUltralight())) {
+    displayError("O dump nao cabe nesta tag");
+    return;
+  }
+
+  drawMainBorder(true);
+  ScrollableTextArea area(FP, 10, 28, tftWidth - 20, tftHeight - 38);
+  logLine(area, "UID:  " + tagInfo.uid_hex);
+  logLine(area, "------------");
+  // UID, lock bits, configuration and password are never written
+  for (int page = 4; page < end; page++) {
+    const std::vector<uint8_t> data(mfud.begin() + page * 4,
+                                    mfud.begin() + page * 4 + 4);
+    uint8_t check[16];
+    pn532_ble.cmdResponse.dataSize = 0;
+    if (!pn532_ble.mfuWrbl(page, data) || !readBlock(page, check) ||
+        memcmp(check, data.data(), 4) != 0) {
+      logLine(area, "Pagina " + String(page) + " grava. falhou");
+      pn532_ble.hf14aScan();
+      continue;
+    }
+    logLine(area, "Pagina " + String(page) + " gravada");
+  }
+
+  pn532_ble.wakeup();
+  waitClose(area);
 }
+
 void Pn532ble::hf14aMfWriteDumpMode() {
   displayBanner();
   padprintln("HF 14A Gravar Dump");
@@ -792,207 +744,125 @@ void Pn532ble::hf14aMfWriteDumpMode() {
     displayError("Nenhuma tag encontrada");
     return;
   }
-  padprintln("UID:  " + tagInfo.uid_hex);
-  padprintln("Tipo: " + tagInfo.type);
-  delay(200);
   drawMainBorder(true);
   ScrollableTextArea area(FP, 10, 28, tftWidth - 20, tftHeight - 38);
+  logLine(area, "UID:  " + tagInfo.uid_hex);
+  logLine(area, "Tipo: " + tagInfo.type);
+
+  const int blocks = mfd.size() / 16;
+  auto block = [&](int i) {
+    return std::vector<uint8_t>(mfd.begin() + i * 16, mfd.begin() + i * 16 + 16);
+  };
+  auto report = [&](int i, bool success) {
+    logLine(area, "Bloco " + String(i) +
+                      (success ? " gravado" : " grava. falhou"));
+  };
+
   if (mfd.size() == 1024 && pn532_ble.isGen1A()) {
-    area.addLine("Write Mifare Classic");
-    area.addLine("------------");
-    area.scrollDown();
-    area.draw();
-    delay(200);
-    for (uint8_t i = 0; i < 64; i++) {
-      uint8_t blockData[16];
-      for (uint8_t j = 0; j < 16; j++) {
-        blockData[j] = mfd[i * 16 + j];
-      }
-      std::vector<uint8_t> res1 = pn532_ble.sendData({0xA0, i}, true);
-      std::vector<uint8_t> res2 = pn532_ble.sendData(
-          std::vector<uint8_t>(blockData, blockData + 16), true);
-      if (res2.size() > 0 && res2[0] == 0x00) {
-        area.addLine("Bloco " + String(i) + " grava. sucesso");
-      } else {
-        area.addLine("Bloco " + String(i) + " grava. falhou");
-      }
-      area.scrollDown();
-      area.draw();
-    }
-    area.addLine("------------");
-    area.scrollDown();
-    area.draw();
+    logLine(area, "Gravar na Gen1A");
+    logLine(area, "------------");
+    for (int i = 0; i < blocks; i++)
+      report(i, sendRaw({0xA0, (uint8_t)i}) && sendRaw(block(i)));
   } else if (pn532_ble.isGen4(gen4pwd)) {
-    area.addLine("Gravar Dump para Gen4");
-    area.addLine("------------");
-    area.scrollDown();
-    area.draw();
-    std::vector<uint8_t> pwd;
-    for (size_t i = 0; i < gen4pwd.size(); i += 2) {
-      pwd.push_back(strtol(gen4pwd.substr(i, 2).c_str(), NULL, 16));
-    }
-    std::vector<uint8_t> configCmd = {0xCF,   pwd[0], pwd[1],
-                                      pwd[2], pwd[3], 0xF0};
-    String gen4Type = "Desconhecido";
-    if (pn532_ble.hf14aTagInfo.uidSize == 4 && mfd.size() == 320) {
-      configCmd.insert(configCmd.end(), default4bS20Config.begin(),
-                       default4bS20Config.end());
-      gen4Type = "4B S20";
-    } else if (pn532_ble.hf14aTagInfo.uidSize == 7 && mfd.size() == 320) {
-      configCmd.insert(configCmd.end(), default7bS20Config.begin(),
-                       default7bS20Config.end());
-      gen4Type = "7B S20";
-    } else if (pn532_ble.hf14aTagInfo.uidSize == 4 && mfd.size() == 4096) {
-      configCmd.insert(configCmd.end(), default4bS70Config.begin(),
-                       default4bS70Config.end());
-      gen4Type = "4B S70";
-    } else if (pn532_ble.hf14aTagInfo.uidSize == 7 && mfd.size() == 4096) {
-      configCmd.insert(configCmd.end(), default7bS70Config.begin(),
-                       default7bS70Config.end());
-      gen4Type = "7B S70";
-    } else if (pn532_ble.hf14aTagInfo.uidSize == 4 && mfd.size() == 1024) {
-      configCmd.insert(configCmd.end(), default4bS50Config.begin(),
-                       default4bS50Config.end());
-      gen4Type = "4B S50";
-    } else if (pn532_ble.hf14aTagInfo.uidSize == 7 && mfd.size() == 1024) {
-      configCmd.insert(configCmd.end(), default7bS50Config.begin(),
-                       default7bS50Config.end());
-      gen4Type = "7B S50";
+    logLine(area, "Gravar na Gen4");
+    logLine(area, "------------");
+    const bool shortUid = tagInfo.uidSize == 4;
+    const std::vector<uint8_t> *config = nullptr;
+    String gen4Type = shortUid ? "4B " : "7B ";
+    if (mfd.size() == 320) {
+      config = shortUid ? &default4bS20Config : &default7bS20Config;
+      gen4Type += "S20";
+    } else if (mfd.size() == 1024) {
+      config = shortUid ? &default4bS50Config : &default7bS50Config;
+      gen4Type += "S50";
     } else {
-      area.addLine("Config Gen4 falhou");
-      area.scrollDown();
-      area.draw();
-      return;
+      config = shortUid ? &default4bS70Config : &default7bS70Config;
+      gen4Type += "S70";
     }
 
-    std::vector<uint8_t> res = pn532_ble.sendData(configCmd, true);
-    if (res.size() > 0 && res[0] == 0x00) {
-      area.addLine("Config Gen4 para " + gen4Type + " sucesso");
-      area.scrollDown();
-      area.draw();
+    std::vector<uint8_t> prefix = {0xCF};
+    const std::vector<uint8_t> pwd = hexToBytes(gen4pwd);
+    prefix.insert(prefix.end(), pwd.begin(), pwd.end());
+    std::vector<uint8_t> command = prefix;
+    command.push_back(0xF0);
+    command.insert(command.end(), config->begin(), config->end());
+    if (sendRaw(command)) {
+      logLine(area, "Config Gen4 para " + gen4Type + " sucesso");
       delay(500);
-      uint16_t blockSize = mfd.size() / 16;
-      for (uint16_t i = 0; i < blockSize; i++) {
-        std::vector<uint8_t> data(mfd.begin() + i * 16,
-                                  mfd.begin() + i * 16 + 16);
-        std::vector<uint8_t> blockWriteCommand = {
-            0xCF, pwd[0], pwd[1], pwd[2], pwd[3], 0xCD, i};
-        blockWriteCommand.insert(blockWriteCommand.end(), data.begin(),
-                                 data.end());
-        std::vector<uint8_t> res = pn532_ble.sendData(blockWriteCommand, true);
-        if (res.size() > 0 && res[0] == 0x00) {
-          area.addLine("Bloco " + String(i) + " grava. sucesso");
-        } else {
-          area.addLine("Block " + String(i) + " write failed");
-        }
-        area.scrollDown();
-        area.draw();
+      for (int i = 0; i < blocks; i++) {
+        command = prefix;
+        command.push_back(0xCD);
+        command.push_back(i);
+        const std::vector<uint8_t> data = block(i);
+        command.insert(command.end(), data.begin(), data.end());
+        report(i, sendRaw(command));
       }
-      area.addLine("------------");
-      area.scrollDown();
-      area.draw();
     } else {
-      area.addLine("Config Gen4 to S50 failed");
-      area.scrollDown();
-      area.draw();
+      logLine(area, "Config Gen4 para " + gen4Type + " falhou");
     }
   } else if (pn532_ble.isGen3()) {
-    area.addLine("Write to Gen3");
-    area.addLine("------------");
-    area.scrollDown();
-    area.draw();
-    uint8_t uidSize = pn532_ble.hf14aTagInfo.uidSize;
-    area.addLine("Set UID");
-    area.scrollDown();
-    area.draw();
-    std::vector<uint8_t> setUidCmd = {0x90, 0xFB, 0xCC, 0xCC, 0x07};
-    for (byte i = 0; i < uidSize; i++) {
-      setUidCmd.push_back(mfd[i]);
-    }
-    pn532_ble.sendData(setUidCmd, true);
-    area.addLine("Set UID Block");
-    area.scrollDown();
-    area.draw();
-    std::vector<uint8_t> setBlock0Config = {0x90, 0xF0, 0xCC, 0xCC, 0x10};
-    for (byte i = 0; i < 16; i++) {
-      setBlock0Config.push_back(mfd[i]);
-    }
-    std::vector<uint8_t> res = pn532_ble.sendData(setBlock0Config, true);
-    if (res.size() > 0 && res[0] == 0x00) {
-      area.addLine("UID and Block0 write success");
-      area.scrollDown();
-      area.draw();
+    logLine(area, "Gravar na Gen3");
+    logLine(area, "------------");
+    std::vector<uint8_t> command = {0x90, 0xFB, 0xCC, 0xCC, 0x07};
+    command.insert(command.end(), mfd.begin(), mfd.begin() + tagInfo.uidSize);
+    sendRaw(command);
+    command = {0x90, 0xF0, 0xCC, 0xCC, 0x10};
+    command.insert(command.end(), mfd.begin(), mfd.begin() + 16);
+    const bool success = sendRaw(command);
+    logLine(area, success ? "UID e bloco 0 gravados"
+                          : "UID e bloco 0: gravacao falhou");
+    if (success)
       hf14aMfWriteDump(area);
-    } else {
-      area.addLine("UID and Block0 write failed");
-      area.scrollDown();
-      area.draw();
-    }
   } else {
     hf14aMfWriteDump(area);
   }
   pn532_ble.wakeup();
-
-  while (check(SelPress)) {
-    updateArea(area);
-    yield();
-  }
-  while (!check(SelPress)) {
-    updateArea(area);
-    yield();
-  }
+  waitClose(area);
 }
 
+// Ordinary card: block 0 is read-only and a wrong trailer would lock the
+// sector for good, so only the data blocks are written
 void Pn532ble::hf14aMfWriteDump(ScrollableTextArea &area) {
-  (void)(mfd.size() / 16); // blockSize unused but kept for reference
-  uint8_t sectorCount = mfd.size() == 4096 ? 40 : (mfd.size() / 64);
-  for (uint8_t s = 0; s < sectorCount; s++) {
-    pn532_ble.hf14aScan();
-    uint8_t sectorBlockIdex = (s < 32) ? s * 4 : 32 * 4 + (s - 32) * 16;
-    uint8_t sectorBlockSize = (s < 32) ? 4 : 16;
-    bool authResult =
-        pn532_ble.mfAuth(pn532_ble.hf14aTagInfo.uid, sectorBlockIdex,
-                         pn532_ble.mifareDefaultKey, false);
-    if (!authResult) {
-      pn532_ble.hf14aScan();
-      authResult = pn532_ble.mfAuth(pn532_ble.hf14aTagInfo.uid, sectorBlockIdex,
-                                    pn532_ble.mifareDefaultKey, true);
-    }
-    if (!authResult) {
-      area.addLine("Sector " + String(s) + " auth failed");
-      area.scrollDown();
-      area.draw();
-      continue;
-    }
-    for (uint8_t i = 0; i < sectorBlockSize; i++) {
-      uint8_t blockIndex = sectorBlockIdex + i;
-      std::vector<uint8_t> data(mfd.begin() + blockIndex * 16,
-                                mfd.begin() + blockIndex * 16 + 16);
-      bool writeResult = pn532_ble.mfWrbl(blockIndex, data);
-      if (writeResult) {
-        area.addLine("Block " + String(blockIndex) + " write success");
-      } else {
-        area.addLine("Block " + String(blockIndex) + " write failed");
+  const int blocks = mfd.size() / 16;
+  for (int s = 0; TagLayout::firstBlock(s) < blocks; s++) {
+    const int first = TagLayout::firstBlock(s);
+    // Key B is often the only one allowed to write
+    bool useKeyA = false;
+    if (!openSector(first, false)) {
+      useKeyA = true;
+      if (!openSector(first, true)) {
+        logLine(area, "Setor " + String(s) + ": nenhuma chave conhecida");
+        continue;
       }
-      area.scrollDown();
-      area.draw();
+    }
+    for (int block = first; !TagLayout::isTrailer(block); block++) {
+      if (block == 0)
+        continue;
+      const std::vector<uint8_t> data(mfd.begin() + block * 16,
+                                      mfd.begin() + block * 16 + 16);
+      pn532_ble.cmdResponse.dataSize = 0;
+      bool success = pn532_ble.mfWrbl(block, data);
+      if (!success && !useKeyA) { // the card may want key A for writing
+        useKeyA = openSector(first, true);
+        pn532_ble.cmdResponse.dataSize = 0;
+        success = useKeyA && pn532_ble.mfWrbl(block, data);
+      }
+      logLine(area, "Bloco " + String(block) +
+                        (success ? " gravado" : " grava. falhou"));
+      if (!success && !openSector(first, useKeyA))
+        break;
     }
   }
-  area.addLine("------------");
-  area.scrollDown();
-  area.draw();
 }
-uint8_t Pn532ble::getMifareClassicSectorCount(uint8_t sak) {
-  switch (sak) {
-  case 0x08:
-    return 16;
-  case 0x09:
-    return 5;
-  case 0x18:
-    return 40;
-  default:
-    return 0;
-  }
+
+static void logIso15Info(ScrollableTextArea &area,
+                         const PN532_BLE::Iso15TagInfo &tagInfo) {
+  area.addLine("UID:  " + tagInfo.uid_hex);
+  area.addLine("DSFID: " + String(tagInfo.dsfid, HEX));
+  area.addLine("AFI:   " + String(tagInfo.afi, HEX));
+  area.addLine("ICRef: " + String(tagInfo.icRef, HEX));
+  area.addLine("Blocos: " + String(tagInfo.blockSize));
+  logLine(area, "------------");
 }
 
 void Pn532ble::hf15ReadDumpMode() {
@@ -1002,578 +872,193 @@ void Pn532ble::hf15ReadDumpMode() {
   PN532_BLE::Iso15TagInfo tagInfo = pn532_ble.hf15Scan();
   padprintln("------------");
   if (tagInfo.uid.empty()) {
-    displayError("No tag found");
+    displayError("Nenhuma tag encontrada");
     return;
   }
-  padprintln("UID:  " + tagInfo.uid_hex);
-  padprintln("Checking Tag...");
   tagInfo = pn532_ble.hf15Info();
+  if (tagInfo.blockSize == 0) {
+    displayError("A tag nao informou o tamanho");
+    return;
+  }
+
   ScrollableTextArea area(FP, 10, 28, tftWidth - 20, tftHeight - 38);
-
+  logIso15Info(area, tagInfo);
   iso15dump.clear();
-  if (tagInfo.blockSize > 0) {
-    area.addLine("UID:  " + tagInfo.uid_hex);
-    area.addLine("DSFID: " + String(tagInfo.dsfid, HEX));
-    area.addLine("AFI:   " + String(tagInfo.afi, HEX));
-    area.addLine("ICRef: " + String(tagInfo.icRef, HEX));
-    area.addLine("BlockSize: " + String(tagInfo.blockSize));
-    area.addLine("------------");
-    area.scrollDown();
-    area.draw();
-    for (uint8_t i = 0; i < tagInfo.blockSize; i++) {
-      std::vector<uint8_t> res = pn532_ble.hf15Rdbl(i);
-      if (res.size() < 4) {
-        displayError("Read failed");
-        return;
-      }
-      String blockStr = String(i) + " ";
-      // const uint16_t off = (uint16_t)((uint32_t)i * 4); // Unused variable
-      for (uint8_t j = 0; j < 4; j++) {
-        iso15dump.push_back(res[j + 1]);
-        blockStr += res[j + 1] < 0x10 ? "0" : "";
-        blockStr += String(res[j + 1], HEX);
-      }
-      area.addLine(blockStr);
-      area.scrollDown();
-      area.draw();
+  for (int i = 0; i < tagInfo.blockSize; i++) {
+    pn532_ble.cmdResponse.dataSize = 0;
+    const std::vector<uint8_t> res = pn532_ble.hf15Rdbl(i);
+    if (res.size() < 5 || res[0] != 0x00) {
+      iso15dump.clear();
+      logLine(area, "Bloco " + String(i) + " leitura falhou");
+      logLine(area, "Copia incompleta: nao da para salvar");
+      break;
     }
-    area.addLine("------------");
-    area.scrollDown();
-    area.draw();
+    iso15dump.insert(iso15dump.end(), res.begin() + 1, res.begin() + 5);
+    logLine(area, String(i) + " " + bytesToHex(res.data() + 1, 4));
   }
-
-  while (check(SelPress)) {
-    updateArea(area);
-    yield();
-  }
-  while (!check(SelPress)) {
-    updateArea(area);
-    yield();
-  }
+  waitClose(area);
 }
 
 void Pn532ble::hf15WriteDumpMode() {
   displayBanner();
-  padprintln("HF 15 Write Dump");
+  padprintln("HF 15 Gravar Dump");
   pn532_ble.setNormalMode();
   PN532_BLE::Iso15TagInfo tagInfo = pn532_ble.hf15Scan();
   padprintln("------------");
   if (tagInfo.uid.empty()) {
-    displayError("No tag found");
+    displayError("Nenhuma tag encontrada");
     return;
   }
-  padprintln("UID:  " + tagInfo.uid_hex);
-  padprintln("Checking Tag...");
   tagInfo = pn532_ble.hf15Info();
+  const size_t blocks = iso15dump.size() / 4;
+  if (blocks > tagInfo.blockSize) {
+    displayError("O dump nao cabe nesta tag");
+    return;
+  }
+
   ScrollableTextArea area(FP, 10, 28, tftWidth - 20, tftHeight - 38);
-
-  iso15dump.clear();
-  if (tagInfo.blockSize > 0) {
-    area.addLine("UID:  " + tagInfo.uid_hex);
-    area.addLine("DSFID: " + String(tagInfo.dsfid, HEX));
-    area.addLine("AFI:   " + String(tagInfo.afi, HEX));
-    area.addLine("ICRef: " + String(tagInfo.icRef, HEX));
-    area.addLine("BlockSize: " + String(tagInfo.blockSize));
-    area.addLine("------------");
-    area.scrollDown();
-    area.draw();
-
-    // check iso15dump size with tag block size
-    if (iso15dump.size() > tagInfo.blockSize * 4) {
-      displayError("Dump size is too large");
-      return;
-    }
-
-    for (uint8_t i = 0; i < tagInfo.blockSize; i++) {
-      std::vector<uint8_t> data(iso15dump.begin() + i * 4,
-                                iso15dump.begin() + i * 4 + 4);
-      bool writeResult = pn532_ble.hf15Wrbl(i, data);
-      if (writeResult) {
-        area.addLine("Block " + String(i) + " write success");
-      } else {
-        area.addLine("Block " + String(i) + " write failed");
-      }
-      area.scrollDown();
-      area.draw();
-    }
-
-    area.addLine("------------");
-    area.scrollDown();
-    area.draw();
+  logIso15Info(area, tagInfo);
+  for (size_t i = 0; i < blocks; i++) {
+    const std::vector<uint8_t> data(iso15dump.begin() + i * 4,
+                                    iso15dump.begin() + i * 4 + 4);
+    pn532_ble.cmdResponse.dataSize = 0;
+    logLine(area, "Bloco " + String(i) +
+                      (pn532_ble.hf15Wrbl(i, data) ? " gravado"
+                                                   : " grava. falhou"));
   }
+  waitClose(area);
+}
 
-  while (check(SelPress)) {
-    updateArea(area);
-    yield();
+// Loads a .bin chosen by the user into `dump` and shows it in lines of `unit`
+// bytes. Keeps the previous dump when the file is not valid.
+void Pn532ble::loadDumpFile(std::vector<uint8_t> &dump, size_t unit,
+                            bool (*validSize)(size_t)) {
+  FS *fs;
+  if (!getFsStorage(fs)) {
+    displayError("Sem armazenamento", true);
+    return;
   }
-  while (!check(SelPress)) {
-    updateArea(area);
-    yield();
+  if (!(*fs).exists("/WillyRFID"))
+    (*fs).mkdir("/WillyRFID");
+  const String filePath = loopSD(*fs, true, "bin", "/WillyRFID");
+  if (filePath == "")
+    return;
+
+  File file = (*fs).open(filePath, FILE_READ);
+  if (!file) {
+    displayError("Erro ao abrir arquivo", true);
+    return;
   }
+  const size_t size = file.size();
+  if (!validSize(size)) {
+    displayError("Tamanho invalido: " + String(size), true);
+    return;
+  }
+  std::vector<uint8_t> data(size);
+  if (file.read(data.data(), size) != size) {
+    displayError("Erro ao ler arquivo", true);
+    return;
+  }
+  file.close();
+  dump = data;
+
+  displayBanner();
+  ScrollableTextArea area(FP, 10, 28, tftWidth - 20, tftHeight - 38);
+  area.addLine("Dump: " + filePath);
+  area.addLine("Tamanho: " + String(size));
+  logLine(area, "------------");
+  for (size_t i = 0; i < size; i += unit)
+    logLine(area, String(i / unit) + " " + bytesToHex(&dump[i], unit));
+  waitClose(area);
 }
 
 void Pn532ble::loadMifareClassicDumpFile() {
-  FS *fs;
-  if (!getFsStorage(fs)) {
-    padprintln("No storage found");
-    return;
-  }
-  if (!(*fs).exists("/WillyRFID"))
-    (*fs).mkdir("/WillyRFID");
-  String filePath = loopSD(*fs, true, "bin", "/WillyRFID");
-  if (filePath == "") {
-    padprintln("No file selected");
-    return;
-  }
-
-  File file = (*fs).open(filePath, FILE_READ);
-  if (!file) {
-    padprintln("File open failed");
-    return;
-  }
-  mfd.clear();
-  while (file.available()) {
-    mfd.push_back(file.read());
-  }
-  file.close();
-  // check dump size if is 320, 1024 or 4096
-  if (mfd.size() != 320 && mfd.size() != 1024 && mfd.size() != 4096) {
-    padprintln("Invalid dump size: " + String(mfd.size()));
-    return;
-  }
-
-  displayBanner();
-
-  ScrollableTextArea area(FP, 10, 28, tftWidth - 20, tftHeight - 38);
-  area.addLine("Dump: " + filePath);
-  area.addLine("Size: " + String(mfd.size()));
-  area.addLine("------------");
-  area.scrollDown();
-  area.draw();
-  delay(200);
-  uint8_t blockIndex = 0;
-  for (size_t i = 0; i < mfd.size(); i += 16) {
-    String line = String(blockIndex) + " ";
-    for (size_t j = 0; j < 16; j++) {
-      line += mfd[i + j] < 0x10 ? "0" : "";
-      line += String(mfd[i + j], HEX);
-    }
-    area.addLine(line);
-    area.scrollDown();
-    area.draw();
-    blockIndex++;
-  }
-  area.addLine("------------");
-  area.scrollDown();
-  area.draw();
-
-  while (check(SelPress)) {
-    updateArea(area);
-    yield();
-  }
-  while (!check(SelPress)) {
-    updateArea(area);
-    yield();
-  }
+  loadDumpFile(mfd, 16, [](size_t size) {
+    return size == 320 || size == 1024 || size == 2048 || size == 4096;
+  });
 }
 
 void Pn532ble::loadMifareUltralightDumpFile() {
-  FS *fs;
-  if (!getFsStorage(fs)) {
-    padprintln("No storage found");
-    return;
-  }
-  if (!(*fs).exists("/WillyRFID"))
-    (*fs).mkdir("/WillyRFID");
-  String filePath = loopSD(*fs, true, "bin", "/WillyRFID");
-  if (filePath == "") {
-    padprintln("No file selected");
-    return;
-  }
-
-  File file = (*fs).open(filePath, FILE_READ);
-  if (!file) {
-    padprintln("File open failed");
-    return;
-  }
-  mfd.clear();
-  while (file.available()) {
-    mfd.push_back(file.read());
-  }
-  file.close();
-
-  displayBanner();
-
-  ScrollableTextArea area(FP, 10, 28, tftWidth - 20, tftHeight - 38);
-  area.addLine("Dump: " + filePath);
-  area.addLine("Size: " + String(mfd.size()));
-  area.addLine("------------");
-  area.scrollDown();
-  area.draw();
-  delay(200);
-  uint8_t blockIndex = 0;
-  for (size_t i = 0; i < mfd.size(); i += 4) {
-    String line = String(blockIndex) + " ";
-    for (size_t j = 0; j < 4; j++) {
-      line += mfd[i + j] < 0x10 ? "0" : "";
-      line += String(mfd[i + j], HEX);
-    }
-    area.addLine(line);
-    area.scrollDown();
-    area.draw();
-    blockIndex++;
-  }
-  area.addLine("------------");
-  area.scrollDown();
-  area.draw();
-
-  while (check(SelPress)) {
-    updateArea(area);
-    yield();
-  }
-  while (!check(SelPress)) {
-    updateArea(area);
-    yield();
-  }
+  loadDumpFile(mfud, 4, [](size_t size) {
+    return size >= 64 && size <= 1024 && size % 4 == 0;
+  });
 }
 
 void Pn532ble::loadIso15693DumpFile() {
-  FS *fs;
-  if (!getFsStorage(fs)) {
-    padprintln("No storage found");
-    return;
-  }
-  if (!(*fs).exists("/WillyRFID"))
-    (*fs).mkdir("/WillyRFID");
-  String filePath = loopSD(*fs, true, "bin", "/WillyRFID");
-  if (filePath == "") {
-    padprintln("No file selected");
-    return;
-  }
-
-  File file = (*fs).open(filePath, FILE_READ);
-  if (!file) {
-    padprintln("File open failed");
-    return;
-  }
-  iso15dump.clear();
-  while (file.available()) {
-    iso15dump.push_back(file.read());
-  }
-  file.close();
-
-  displayBanner();
-
-  ScrollableTextArea area(FP, 10, 28, tftWidth - 20, tftHeight - 38);
-  area.addLine("Dump: " + filePath);
-  area.addLine("Size: " + String(iso15dump.size()));
-  area.addLine("------------");
-  area.scrollDown();
-  area.draw();
-  delay(200);
-  uint8_t blockIndex = 0;
-  for (size_t i = 0; i < iso15dump.size(); i += 4) {
-    String line = String(blockIndex) + " ";
-    for (size_t j = 0; j < 4; j++) {
-      line += iso15dump[i + j] < 0x10 ? "0" : "";
-      line += String(iso15dump[i + j], HEX);
-    }
-    area.addLine(line);
-    area.scrollDown();
-    area.draw();
-    blockIndex++;
-  }
-  area.addLine("------------");
-  area.scrollDown();
-  area.draw();
-
-  while (check(SelPress)) {
-    updateArea(area);
-    yield();
-  }
-  while (!check(SelPress)) {
-    updateArea(area);
-    yield();
-  }
+  loadDumpFile(iso15dump, 4, [](size_t size) {
+    return size > 0 && size <= 1024 && size % 4 == 0;
+  });
 }
 
 void Pn532ble::ntagEmulationMode() {
   ScrollableTextArea area(FP, 10, 28, tftWidth - 20, tftHeight - 38);
-  area.addLine("Emulate Tag");
+  area.addLine("Emular Tag");
   area.addLine(emulationNdefData);
-  area.addLine("------------");
-  area.scrollDown();
-  area.draw();
-  delay(200);
+  logLine(area, "------------");
 
-  bool stopFlag = false;
-  std::vector<uint8_t> tgInitAsTargetCmd = {
+  const std::vector<uint8_t> tgInitAsTargetCmd = {
       0x04, 0x08, 0x00, 0x11, 0x22, 0x33, 0x60, 0x01, 0xFE, 0xA2,
       0xA3, 0xA4, 0xA5, 0xA6, 0xA7, 0xC0, 0xC1, 0xC2, 0xC3, 0xC4,
       0xC5, 0xC6, 0xC7, 0xFF, 0xFF, 0xAA, 0x99, 0x88, 0x77, 0x66,
       0x55, 0x44, 0x33, 0x22, 0x11, 0x00, 0x00};
-  std::vector<uint8_t> initAsTargetResult =
-      pn532_ble.tgInitAsTarget(tgInitAsTargetCmd);
-  if (initAsTargetResult.size() == 0) {
-    displayError("Init as target failed");
+  if (pn532_ble.tgInitAsTarget(tgInitAsTargetCmd).empty()) {
+    displayError("Falha ao iniciar emulacao", true);
     return;
   }
-  String respStr = "Resp: ";
-  for (size_t i = 0; i < initAsTargetResult.size(); i++) {
-    respStr += initAsTargetResult[i] < 0x10 ? "0" : "";
-    String hexStr = String(initAsTargetResult[i], HEX);
-    hexStr.toUpperCase();
-    respStr += hexStr + " ";
-  }
-  area.addLine(respStr);
-  area.scrollDown();
-  area.draw();
-  std::vector<uint8_t> compatibilityContainer = {0x00, 0x0F, 0x20, 0x00, 0x54,
-                                                 0x00, 0xFF, 0x04, 0x06, 0xE1,
-                                                 0x04, 0x00, 0xFF, 0x00, 0x00};
+  logLine(area, "Aproxime um celular com NFC");
 
-  TagFile currentFile = TagFile::NONE;
+  NdefUrlTag tag(emulationNdefData.c_str());
+  uint8_t response[NdefUrlTag::MAX_RESPONSE];
+  while (!check(SelPress) && !check(EscPress)) {
+    updateArea(area);
 
-  while (!stopFlag) {
-    if (check(PrevPagePress)) {
-      area.scrollUp();
-    } else if (check(NextPagePress)) {
-      area.scrollDown();
-    } else if (check(SelPress)) {
-      stopFlag = true;
-      break;
-    }
-    area.draw();
-
-    std::vector<uint8_t> resp = pn532_ble.getData();
-    if (check(SelPress)) {
-      stopFlag = true;
-      break;
-    }
-    if (resp.empty()) {
+    pn532_ble.cmdResponse.dataSize = 0;
+    const std::vector<uint8_t> request = pn532_ble.getData();
+    if (request.empty()) {
       pn532_ble.inRelease();
       delay(10);
       continue;
     }
-    respStr = "<= ";
-    for (size_t i = 0; i < resp.size(); i++) {
-      respStr += resp[i] < 0x10 ? "0" : "";
-      respStr += String(resp[i], HEX) + " ";
-    }
-    area.addLine(respStr);
-    area.scrollDown();
-    area.draw();
-
-    if (resp[0] == 0x29 || resp[0] == 0x25) {
-      area.addLine("Reinit as target");
-      area.scrollDown();
-      area.draw();
-      initAsTargetResult = pn532_ble.tgInitAsTarget(tgInitAsTargetCmd);
+    if (request[0] == 0x29 || request[0] == 0x25) {
+      logLine(area, "Leitor afastado");
+      pn532_ble.tgInitAsTarget(tgInitAsTargetCmd);
       continue;
     }
-
-    if (resp.size() < 5) {
+    if (request.size() < 2) {
       delay(10);
-      area.addLine("Invalid response");
-      area.scrollDown();
-      area.draw();
       continue;
     }
-    resp.erase(resp.begin());
-    uint8_t ins = resp[ApduCommand::C_APDU_INS];
-    uint8_t p1 = resp[ApduCommand::C_APDU_P1];
-    uint8_t p2 = resp[ApduCommand::C_APDU_P2];
-    uint16_t p1p2Length = (p1 << 8) | p2;
-    uint8_t lc = resp[ApduCommand::C_APDU_LC];
 
-    std::vector<uint8_t> wbuf;
-
-    if (ins == ApduCommand::ISO7816_SELECT_FILE) {
-      if (p1 == ApduCommand::C_APDU_P1_SELECT_BY_ID) {
-        area.addLine("Reader: Select by ID");
-        area.scrollDown();
-        area.draw();
-        if (p2 != 0x0C) {
-          wbuf = {ApduCommand::R_APDU_SW1_COMMAND_COMPLETE,
-                  ApduCommand::R_APDU_SW2_COMMAND_COMPLETE};
-        } else if (lc == 0x02 && resp[5] == 0xE1 &&
-                   (resp[6] == 0x03 || resp[6] == 0x04)) {
-          currentFile = (resp[6] == 0x03) ? TagFile::CC : TagFile::NDEF;
-          wbuf = {ApduCommand::R_APDU_SW1_COMMAND_COMPLETE,
-                  ApduCommand::R_APDU_SW2_COMMAND_COMPLETE};
-        } else {
-          wbuf = {ApduCommand::R_APDU_SW1_NDEF_TAG_NOT_FOUND,
-                  ApduCommand::R_APDU_SW2_NDEF_TAG_NOT_FOUND};
-        }
-      } else if (p1 == ApduCommand::C_APDU_P1_SELECT_BY_NAME) {
-        area.addLine("Reader: Select by Name");
-        area.scrollDown();
-        area.draw();
-        std::vector<uint8_t> application(resp.begin() + 3, resp.begin() + 12);
-        if (std::equal(application.begin(), application.end(),
-                       NdefCommand::APPLICATION_NAME_V2.begin())) {
-          wbuf = {ApduCommand::R_APDU_SW1_COMMAND_COMPLETE,
-                  ApduCommand::R_APDU_SW2_COMMAND_COMPLETE};
-          area.addLine("Application: V1");
-          area.scrollDown();
-          area.draw();
-        } else {
-          wbuf = {ApduCommand::R_APDU_SW1_FUNCTION_NOT_SUPPORTED,
-                  ApduCommand::R_APDU_SW2_FUNCTION_NOT_SUPPORTED};
-          area.addLine("Application not found");
-          area.scrollDown();
-          area.draw();
-        }
-      } else {
-        area.addLine("Reader: Unknown function");
-        area.scrollDown();
-        area.draw();
-        wbuf = {ApduCommand::R_APDU_SW1_FUNCTION_NOT_SUPPORTED,
-                ApduCommand::R_APDU_SW2_FUNCTION_NOT_SUPPORTED};
-      }
-    } else if (ins == ApduCommand::ISO7816_READ_BINARY) {
-      area.addLine("Reader: Read Binary");
-      area.scrollDown();
-      area.draw();
-      if (currentFile == TagFile::NONE) {
-        wbuf = {ApduCommand::R_APDU_SW1_NDEF_TAG_NOT_FOUND,
-                ApduCommand::R_APDU_SW2_NDEF_TAG_NOT_FOUND};
-      } else if (currentFile == TagFile::CC) {
-        if (p1p2Length > NdefCommand::NDEF_MAX_LENGTH) {
-          area.addLine("Reached max length");
-          area.scrollDown();
-          area.draw();
-          wbuf = {ApduCommand::R_APDU_SW1_END_OF_FILE_BEFORE_REACHED_LE_BYTES,
-                  ApduCommand::R_APDU_SW2_END_OF_FILE_BEFORE_REACHED_LE_BYTES};
-        } else {
-          area.addLine("Set CC Data");
-          area.scrollDown();
-          area.draw();
-          compatibilityContainer[11] =
-              (NdefCommand::NDEF_MAX_LENGTH & 0xFF00) >> 8;
-          compatibilityContainer[12] = NdefCommand::NDEF_MAX_LENGTH & 0xFF;
-          compatibilityContainer[14] = 0xFF;
-          wbuf.insert(wbuf.end(), compatibilityContainer.begin() + p1p2Length,
-                      compatibilityContainer.begin() + p1p2Length + lc);
-          wbuf.push_back(ApduCommand::R_APDU_SW1_COMMAND_COMPLETE);
-          wbuf.push_back(ApduCommand::R_APDU_SW2_COMMAND_COMPLETE);
-        }
-      } else if (currentFile == TagFile::NDEF) {
-        if (p1p2Length > NdefCommand::NDEF_MAX_LENGTH) {
-          area.addLine("NDEF Read failed");
-          area.scrollDown();
-          area.draw();
-          wbuf = {ApduCommand::R_APDU_SW1_END_OF_FILE_BEFORE_REACHED_LE_BYTES,
-                  ApduCommand::R_APDU_SW2_END_OF_FILE_BEFORE_REACHED_LE_BYTES};
-        } else {
-          std::vector<uint8_t> payload =
-              Ndef::urlNdefAbbrv(std::string(emulationNdefData.c_str()));
-          String payloadStr = "Payload: ";
-          for (size_t i = 0; i < payload.size(); i++) {
-            payloadStr += payload[i] < 0x10 ? "0" : "";
-            payloadStr += String(payload[i], HEX) + " ";
-          }
-          area.addLine(payloadStr);
-          area.scrollDown();
-          area.draw();
-          Serial.println(payloadStr);
-          std::vector<uint8_t> uriMessage = Ndef::newMessage(payload);
-          String uriMessageStr = "URI Message: ";
-          for (size_t i = 0; i < uriMessage.size(); i++) {
-            uriMessageStr += uriMessage[i] < 0x10 ? "0" : "";
-            uriMessageStr += String(uriMessage[i], HEX) + " ";
-          }
-
-          area.addLine(uriMessageStr);
-          area.scrollDown();
-          area.draw();
-          Serial.println(uriMessageStr);
-          if (lc == 0x02) {
-            wbuf.push_back((uriMessage.size() >> 8) & 0xFF);
-            wbuf.push_back(uriMessage.size() & 0xFF);
-            wbuf.push_back(ApduCommand::R_APDU_SW1_COMMAND_COMPLETE);
-            wbuf.push_back(ApduCommand::R_APDU_SW2_COMMAND_COMPLETE);
-            area.addLine("Set NDEF data length");
-            area.scrollDown();
-            area.draw();
-          } else {
-            wbuf.insert(wbuf.end(), uriMessage.begin(), uriMessage.end());
-            wbuf.push_back(ApduCommand::R_APDU_SW1_COMMAND_COMPLETE);
-            wbuf.push_back(ApduCommand::R_APDU_SW2_COMMAND_COMPLETE);
-            area.addLine("Set NDEF Data");
-            area.scrollDown();
-            area.draw();
-          }
-        }
-      }
-    } else if (ins == ApduCommand::ISO7816_UPDATE_BINARY) {
-      area.addLine("Reader: Update Binary");
-      area.scrollDown();
-      area.draw();
-      wbuf = {ApduCommand::R_APDU_SW1_FUNCTION_NOT_SUPPORTED,
-              ApduCommand::R_APDU_SW2_FUNCTION_NOT_SUPPORTED};
-    } else {
-      area.addLine("Unknown Command");
-      area.scrollDown();
-      area.draw();
-      wbuf = {};
-    }
-
-    String wbufStr = "PN532: ";
-    for (size_t i = 0; i < wbuf.size(); i++) {
-      wbufStr += wbuf[i] < 0x10 ? "0" : "";
-      String hexStr = String(wbuf[i], HEX);
-      hexStr.toUpperCase();
-      wbufStr += hexStr + " ";
-    }
-    wbufStr += " <= ";
-    std::vector<uint8_t> setDataResult = pn532_ble.setData(wbuf);
-    if (check(SelPress)) {
-      stopFlag = true;
-      break;
-    }
-    for (size_t i = 0; i < setDataResult.size(); i++) {
-      wbufStr += setDataResult[i] < 0x10 ? "0" : "";
-      String hexStr = String(setDataResult[i], HEX);
-      hexStr.toUpperCase();
-      wbufStr += hexStr + " ";
-    }
-    Serial.println(wbufStr);
-    area.addLine(wbufStr);
-    area.scrollDown();
-    area.draw();
+    // The first byte is the status of the PN532, the rest is the APDU
+    const size_t length =
+        tag.respond(request.data() + 1, request.size() - 1, response);
+    logLine(area, "<= " + bytesToHex(request.data() + 1, request.size() - 1));
+    pn532_ble.setData(std::vector<uint8_t>(response, response + length));
+    logLine(area, "=> " + bytesToHex(response, length));
   }
 
   pn532_ble.setNormalMode();
 }
 
-String Pn532ble::saveHfDumpBinFile(std::vector<uint8_t> data, String uid,
+String Pn532ble::saveHfDumpBinFile(const std::vector<uint8_t> &data, String uid,
                                    String prefix) {
   FS *fs;
   if (!getFsStorage(fs))
     return "";
-  if (!(*fs).exists("/rfid"))
-    (*fs).mkdir("/rfid");
-  if (!(*fs).exists("/rfid/hf"))
-    (*fs).mkdir("/rfid/hf");
-  String fileName = prefix + uid;
-  if ((*fs).exists("/rfid/hf/" + fileName + ".bin")) {
-    int i = 1;
-    fileName += "_";
-    while ((*fs).exists("/rfid/hf/" + fileName + String(i) + ".bin"))
-      i++;
-    fileName += String(i);
-  }
-  fileName = fileName + ".bin";
-  String filePath = "/rfid/hf/" + fileName;
+  // Same folder that the "Carregar Dump" menu opens
+  if (!(*fs).exists("/WillyRFID"))
+    (*fs).mkdir("/WillyRFID");
+  uid.replace(" ", "");
+  const String base = "/WillyRFID/" + prefix + uid;
+  String filePath = base + ".bin";
+  for (int i = 1; (*fs).exists(filePath); i++)
+    filePath = base + "_" + String(i) + ".bin";
+
   File file = (*fs).open(filePath, FILE_WRITE);
-  if (!file) {
+  if (!file)
     return "";
-  }
-  for (size_t i = 0; i < data.size(); i++) {
-    file.write(data[i]);
-  }
+  const bool complete = file.write(data.data(), data.size()) == data.size();
   file.close();
-  return fileName;
+  return complete ? filePath : String();
 }
 #endif

@@ -10,33 +10,11 @@
 #include "core/display.h"
 #include "core/mykeyboard.h"
 #include "core/sd_functions.h"
+#include "core/type_convertion.h"
+#include "tag_dump.h"
 #include <globals.h>
 
-#define _HEX_DIGIT_ERROR 0xFF
-
-static uint8_t hex2digit(char ch) {
-  if (ch >= '0' && ch <= '9')
-    return ch - '0';
-  if (ch >= 'A' && ch <= 'F')
-    return ch - 'A' + 10;
-  if (ch >= 'a' && ch <= 'f')
-    return ch - 'a' + 10;
-  return _HEX_DIGIT_ERROR;
-}
-
-static uint8_t hex2int(char *ch) {
-  uint8_t lnib, rnib, res;
-  lnib = hex2digit(ch[0]);
-  if (lnib == _HEX_DIGIT_ERROR)
-    return _HEX_DIGIT_ERROR;
-
-  rnib = hex2digit(ch[1]);
-  if (rnib == _HEX_DIGIT_ERROR)
-    return _HEX_DIGIT_ERROR;
-
-  res = ((lnib << 4) | 0x0F) & (rnib | 0xF0);
-  return res;
-}
+RFID125::~RFID125() { delete _stream; }
 
 RFID125::RFID125() {
   _initial_state = READ_MODE;
@@ -76,21 +54,6 @@ void RFID125::loop() {
     case READ_MODE:
       read_card();
       break;
-    // case LOAD_MODE:
-    //     load_file();
-    //     break;
-    // case CLONE_MODE:
-    //     clone_card();
-    //     break;
-    // case WRITE_MODE:
-    //     write_data();
-    //     break;
-    // case WRITE_NDEF_MODE:
-    //     write_ndef_data();
-    //     break;
-    // case ERASE_MODE:
-    //     erase_card();
-    //     break;
     case SAVE_MODE:
       save_file();
       break;
@@ -101,16 +64,9 @@ void RFID125::loop() {
 void RFID125::select_state() {
   options = {};
   if (_tag_read) {
-    //     options.push_back({"Clone UID",  [this]() { set_state(CLONE_MODE);
-    //     }}); options.push_back({"Write data", [this]() {
-    //     set_state(WRITE_MODE); }});
     options.push_back({"Salvar arquivo", [this]() { set_state(SAVE_MODE); }});
   }
   options.push_back({"Ler tag", [this]() { set_state(READ_MODE); }});
-  // options.push_back({"Load file",  [this]() { set_state(LOAD_MODE); }});
-  // options.push_back({"Write NDEF", [this]() { set_state(WRITE_NDEF_MODE);
-  // }}); options.push_back({"Erase tag",  [this]() { set_state(ERASE_MODE);
-  // }});
   loopOptions(options);
 }
 
@@ -119,24 +75,9 @@ void RFID125::set_state(RFID125_State state) {
   display_banner();
   switch (state) {
   case READ_MODE:
-    // case LOAD_MODE:
     _tag_read = false;
     break;
-  // case CLONE_MODE:
-  //     padprintln("New UID: " + printableUID.uid);
-  //     padprintln("SAK: " + printableUID.sak);
-  //     padprintln("");
-  //     break;
-  // case WRITE_MODE:
-  //     if (!pageReadSuccess) padprintln("[!] Data blocks are incomplete");
-  //     padprintln(String(dataPages) + " pages of data to write");
-  //     padprintln("");
-  //     break;
-  // case WRITE_NDEF_MODE:
-  //     _ndef_created = false;
-  //     break;
   case SAVE_MODE:
-    // case ERASE_MODE:
     break;
   }
 }
@@ -158,26 +99,6 @@ void RFID125::display_banner() {
     padprintln("             MODO LEITURA");
     padprintln("             ---------");
     break;
-  // case LOAD_MODE:
-  //     padprintln("             LOAD MODE");
-  //     padprintln("             ---------");
-  //     break;
-  // case CLONE_MODE:
-  //     padprintln("            CLONE MODE");
-  //     padprintln("            ----------");
-  //     break;
-  // case ERASE_MODE:
-  //     padprintln("            ERASE MODE");
-  //     padprintln("            ----------");
-  //     break;
-  // case WRITE_MODE:
-  //     padprintln("       WRITE DATA MODE");
-  //     padprintln("       ---------------");
-  //     break;
-  // case WRITE_NDEF_MODE:
-  //     padprintln("       WRITE NDEF MODE");
-  //     padprintln("       ---------------");
-  //     break;
   case SAVE_MODE:
     padprintln("             MODO SALVAR");
     padprintln("             ---------");
@@ -192,7 +113,15 @@ void RFID125::display_banner() {
 }
 
 void RFID125::dump_card_details() {
-  padprintln("Dados Tag: " + _printable_data);
+  const uint32_t id =
+      (uint32_t)_uid[1] << 24 | _uid[2] << 16 | _uid[3] << 8 | _uid[4];
+  char decimal[24];
+  padprintln("UID: " + _printable_data);
+  // The two numbers usually printed on the card
+  snprintf(decimal, sizeof(decimal), "%010lu", (unsigned long)id);
+  padprintln("Decimal: " + String(decimal));
+  snprintf(decimal, sizeof(decimal), "%03u,%05u", _uid[2], _uid[3] << 8 | _uid[4]);
+  padprintln("Impresso: " + String(decimal));
 }
 
 void RFID125::read_card() {
@@ -209,45 +138,33 @@ void RFID125::read_card() {
 }
 
 bool RFID125::read_card_data() {
-  char buff[RFID125_PACKET_SIZE];
-  uint8_t checksum, check;
-
-  if (!_stream)
-    return false;
-
+  // Drops everything up to the start of a packet
+  while (_stream->available() && _stream->peek() != RFID125_START_MARK)
+    _stream->read();
   if (!_stream->available())
     return false;
 
-  /* if a packet doesn't begin with the right byte, remove that byte */
-  if (_stream->peek() != RFID125_START_MARK && _stream->read())
+  char buff[RFID125_PACKET_SIZE];
+  if (_stream->readBytes(buff, sizeof(buff)) != sizeof(buff) ||
+      buff[RFID125_PACKET_SIZE - 1] != RFID125_END_MARK)
     return false;
 
-  /* if read a packet with the wrong size, drop it */
-  if (RFID125_PACKET_SIZE != _stream->readBytes(buff, RFID125_PACKET_SIZE))
+  // 5 bytes of data and their XOR, in hex
+  byte data[RFID125_UID_SIZE + 1];
+  String hex;
+  for (int i = 1; i <= (int)sizeof(data) * 2; i++)
+    hex += buff[i];
+  if (parse_hex(hex, data, sizeof(data)) != sizeof(data))
+    return false;
+  byte checksum = 0;
+  for (byte value : data)
+    checksum ^= value;
+  if (checksum != 0)
     return false;
 
-  /* if a packet doesn't end with the right byte, drop it */
-  if (buff[13] != RFID125_END_MARK)
-    return false;
-
-  for (int i = 0; i < RFID125_PACKET_SIZE; i++)
-    _tag_data[i] = buff[i];
-
-  /* We read the provided checksum integer read from UART*/
-  checksum = hex2int(buff + 11);
-  if (checksum == _HEX_DIGIT_ERROR)
-    return false;
-
-  /* We compute xor check on payload data */
-  check = hex2int(&buff[1]);
-  if (check == _HEX_DIGIT_ERROR)
-    return false;
-
-  for (int i = 3; i < 11; i += 2) {
-    uint8_t value = hex2int(buff + i);
-    check ^= value;
-  }
-  return check == checksum;
+  memcpy(_tag_data, buff, sizeof(buff));
+  memcpy(_uid, data, sizeof(_uid));
+  return true;
 }
 
 void RFID125::clear_stream() {
@@ -261,6 +178,9 @@ void RFID125::save_file() {
   String filename = keyboard(data, 30, "Nome arq:");
 
   display_banner();
+
+  if (filename == "\x1B" || filename.isEmpty())
+    return set_state(READ_MODE);
 
   if (write_file(filename)) {
     displaySuccess("Arquivo salvo.");
@@ -301,6 +221,7 @@ bool RFID125::write_file(String filename) {
 
   file.println("Filetype: Willy RFID 125kHz File");
   file.println("Version 1");
+  file.println("UID: " + _printable_data); // read by the Chameleon LF loader
   file.println("DATA: " + file_data);
   file.println("ASCII: " + _printable_data);
   file.println("CHECKSUM: " + _printable_checksum);
@@ -311,17 +232,8 @@ bool RFID125::write_file(String filename) {
 }
 
 void RFID125::format_data() {
-  _printable_data = "";
-  for (uint8_t i = 1; i < (uint8_t)RFID125_PACKET_SIZE - 3; i += 2) {
-    _printable_data += String(_tag_data[i]);
-    _printable_data += String(_tag_data[i + 1]);
-    _printable_data += " ";
-  }
-  _printable_data.trim();
-  _printable_data.toUpperCase();
-
+  _printable_data = hexToStr(_uid, sizeof(_uid));
   _printable_checksum = String(_tag_data[RFID125_PACKET_SIZE - 3]);
   _printable_checksum += String(_tag_data[RFID125_PACKET_SIZE - 2]);
-  _printable_checksum.trim();
   _printable_checksum.toUpperCase();
 }

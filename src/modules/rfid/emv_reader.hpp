@@ -84,8 +84,6 @@ private:
   // EMV methods created with the help of
   // https://werner.rothschopf.net/201703_arduino_esp8266_nfc.htm
   void parse_pan(std::vector<uint8_t> *afl_content, EMVCard *card);
-  void parse_validfrom(std::vector<uint8_t> *afl_content, EMVCard *card);
-  void parse_validto(std::vector<uint8_t> *afl_content, EMVCard *card);
   void read_afl(EMVCard *card, std::vector<uint8_t> *afl);
 
   // EMV methods created with the help of
@@ -100,7 +98,7 @@ private:
   void emv_read_visa(std::vector<uint8_t> *pdol_data, EMVCard *card);
   std::vector<uint8_t> emv_read_record(uint8_t p1, uint8_t p2);
 
-  PN532 *_rfid;
+  PN532 *_rfid = nullptr;
   Adafruit_PN532 *nfc = nullptr;
   bool _cancelled = false;
   EMVCard read_emv_card();
@@ -110,7 +108,7 @@ private:
 
 public:
   EMVReader() { setup(); };
-  ~EMVReader() {};
+  ~EMVReader() { delete _rfid; };
   void setup();
 };
 

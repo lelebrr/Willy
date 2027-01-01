@@ -24,7 +24,10 @@ public:
         WRITE_NDEF_MODE,
         ERASE_MODE,
         LOAD_MODE,
-        SAVE_MODE
+        SAVE_MODE,
+        VIEW_MODE,
+        KEYS_MODE,
+        IDLE_MODE
     };
 
     /////////////////////////////////////////////////////////////////////////////////////
@@ -54,13 +57,16 @@ public:
     RFIDInterface *getRFIDInterface() { return _rfid; } // Controlled Access Getter
 #endif
 
+    // Saves a new file in the Scans folder. Returns its path, empty on failure.
+    static String save_text(const String &name, const char *extension, const String &text);
+
 private:
     RFIDInterface *_rfid;
     RFID_State _initial_state;
     bool _read_uid = false;
     bool _ndef_created = false;
     uint32_t _lastReadTime = 0;
-    RFID_State current_state;
+    RFID_State current_state = READ_MODE;
     std::set<String> _scanned_set;
     std::vector<String> _scanned_tags;
     String _sourceUID;
@@ -96,6 +102,9 @@ private:
     void save_file();
     void save_scan_result();
     void load_file();
+    void view_dump();
+    void test_keys();
+    bool finish_operation(int result, const char *success);
 
     /////////////////////////////////////////////////////////////////////////////////////
     // NDEF
@@ -103,6 +112,7 @@ private:
     void create_ndef_message();
     void create_ndef_url();
     void create_ndef_text();
+    void finish_ndef(const String &text, byte offset);
 };
 
 #endif

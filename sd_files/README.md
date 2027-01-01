@@ -84,9 +84,8 @@ O cartão SD é essencial para o funcionamento completo do Willy Firmware. Ele p
 │   └── ... mais scripts
 │
 ├── 📁 nfc/                       # Arquivos NFC/RFID
-│   ├── 📄 Willy_demo.rfid
-│   ├── 📄 rickroll.rfid
-│   └── ... mais dumps
+│   ├── 📄 bruce_repo.rfid
+│   └── 📄 rickroll.rfid
 │
 ├── 📁 portals/                   # Evil Portals
 │   ├── 📁 en/                    # English
@@ -389,39 +388,10 @@ while(true) {
 
 | Arquivo | Tipo | Descrição |
 |---------|------|-----------|
-| `Willy_demo.rfid` | Mifare 1K | Dump de demonstração |
-| `rickroll.rfid` | Mifare 1K | Tag com URL Rickroll |
-| `amex_demo.rfid` | Mifare 1K | Cartão demo |
+| `rickroll.rfid` | NTAG215 | Link do Rickroll |
+| `bruce_repo.rfid` | NTAG215 | Link do repositório do Bruce |
 
-### 📋 Formato RFID
-
-```
-{
-    "uid": "04A3B2C1D0E1",
-    "atqa": "4400",
-    "sak": "08",
-    "type": "Mifare Classic 1K",
-    "data": [
-        "04A3B2C1D0E10804",
-        "4400080000000000",
-        "..."
-    ],
-    "keys": {
-        "sector0": "FFFFFFFFFFFF",
-        "sector1": "A0A1A2A3A4A5"
-    }
-}
-```
-
-### 🎯 Operações NFC
-
-| Operação | Descrição |
-|----------|-----------|
-| **Read** | Lê dados da tag |
-| **Write** | Escreve dados na tag |
-| **Emulate** | Emula uma tag salva |
-| **Clone** | Clona tag completa |
-| **Format** | Formata para NDEF |
+Formato dos arquivos e modo de uso: [nfc/README.md](nfc/README.md).
 
 ---
 

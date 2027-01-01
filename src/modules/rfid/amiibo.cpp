@@ -97,12 +97,14 @@ void Amiibo::uploadAmiibo() {
 
 void Amiibo::changeUIDMode() {
     Amiibolink::UIDMode uidMode;
+    bool chosen = false;
 
     options = {
-        {"Aleatorio Auto",   [&]() { uidMode = Amiibolink::UIDMode_Auto; }  },
-        {"Aleatorio Manual", [&]() { uidMode = Amiibolink::UIDMode_Manual; }},
+        {"Aleatorio Auto",   [&]() { uidMode = Amiibolink::UIDMode_Auto; chosen = true; }  },
+        {"Aleatorio Manual", [&]() { uidMode = Amiibolink::UIDMode_Manual; chosen = true; }},
     };
     loopOptions(options);
+    if (!chosen) return;
 
     displayBanner(CHANGE_UID_MODE);
 
@@ -168,14 +170,6 @@ bool Amiibo::openDumpFile() {
     printableUID.atqa.replace(" ", "");
     strDump.trim();
     strDump.replace(" ", "");
-
-    Serial.print("Uid: ");
-    Serial.println(printableUID.uid);
-    Serial.print("Sak: ");
-    Serial.println(printableUID.sak);
-    Serial.print("Data: ");
-    Serial.println(strDump);
-    // byte sak = strtoul(printableUID.sak.c_str(), NULL, 16);
 
     return true;
 }

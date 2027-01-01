@@ -9,9 +9,6 @@
 #ifndef __SRIX_TOOL_H__
 #define __SRIX_TOOL_H__
 
-// DEBUG MODE: uncomment for read the write process output from serial
-// #define SRIX_DEBUG_WRITE_SIMULATION
-
 // Uncomment to enable verbose debug output on Serial
 // #define SRIX_DEBUG
 

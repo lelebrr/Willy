@@ -9,6 +9,8 @@
 #include "tag_o_matic.h"
 #include "core/display.h"
 #include "core/mykeyboard.h"
+#include "core/scrollableTextArea.h"
+#include "core/sd_functions.h"
 #include "esp_task_wdt.h" //Include for Headless mode (long write trigger watchdog in JS)
 
 #include "PN532.h"
@@ -40,37 +42,25 @@ TagOMatic::~TagOMatic() {
   delete _rfid; // Deallocate memory for _rfid object
 }
 
-void TagOMatic::set_rfid_module() {
-  Serial.println("[TagOMatic] Configurando módulo RFID");
+RFIDInterface *newRfidReader() {
   switch (willyConfigPins.rfidModule) {
   case PN532_I2C_MODULE:
-    _rfid = new PN532(PN532::CONNECTION_TYPE::I2C);
-    Serial.println("[TagOMatic] Criado PN532 I2C");
-    break;
+    return new PN532(PN532::CONNECTION_TYPE::I2C);
 #ifdef M5STICK
   case PN532_I2C_SPI_MODULE:
-    _rfid = new PN532(PN532::CONNECTION_TYPE::I2C_SPI);
-    Serial.println("[TagOMatic] Criado PN532 I2C_SPI");
-    break;
+    return new PN532(PN532::CONNECTION_TYPE::I2C_SPI);
 #endif
   case PN532_SPI_MODULE:
-    _rfid = new PN532(PN532::CONNECTION_TYPE::SPI);
-    Serial.println("[TagOMatic] Criado PN532 SPI");
-    break;
+    return new PN532(PN532::CONNECTION_TYPE::SPI);
   case RC522_SPI_MODULE:
-    _rfid = new RFID2(false);
-    Serial.println("[TagOMatic] Criado RFID2 SPI");
-    break;
+    return new RFID2(false);
   case M5_RFID2_MODULE:
   default:
-    _rfid = new RFID2();
-    Serial.println("[TagOMatic] Criado RFID2 padrão");
-    break;
-  }
-  if (!_rfid) {
-    Serial.println("[TagOMatic] Falha ao criar objeto RFID");
+    return new RFID2();
   }
 }
+
+void TagOMatic::set_rfid_module() { _rfid = newRfidReader(); }
 
 void TagOMatic::setup() {
   set_rfid_module();
@@ -123,8 +113,17 @@ void TagOMatic::loop() {
     case ERASE_MODE:
       erase_card();
       break;
+    case IDLE_MODE: // tag loaded, waiting for the menu
+      vTaskDelay(pdMS_TO_TICKS(50));
+      break;
     case SAVE_MODE:
       save_file();
+      break;
+    case VIEW_MODE:
+      view_dump();
+      break;
+    case KEYS_MODE:
+      test_keys();
       break;
     }
   }
@@ -133,6 +132,7 @@ void TagOMatic::loop() {
 void TagOMatic::select_state() {
   options = {};
   if (_read_uid) {
+    options.emplace_back("Ver conteudo", [this]() { set_state(VIEW_MODE); });
     options.emplace_back("Clonar UID", [this]() { set_state(CLONE_MODE); });
     options.emplace_back("UID Customizado",
                          [this]() { set_state(CUSTOM_UID_MODE); });
@@ -144,6 +144,7 @@ void TagOMatic::select_state() {
   options.emplace_back("Escanear tags", [this]() { set_state(SCAN_MODE); });
   options.emplace_back("Carregar arquivo", [this]() { set_state(LOAD_MODE); });
   options.emplace_back("Gravar NDEF", [this]() { set_state(WRITE_NDEF_MODE); });
+  options.emplace_back("Testar chaves", [this]() { set_state(KEYS_MODE); });
   options.emplace_back("Apagar tag", [this]() { set_state(ERASE_MODE); });
 
   loopOptions(options);
@@ -189,9 +190,15 @@ void TagOMatic::set_state(RFID_State state) {
   case WRITE_NDEF_MODE:
     _ndef_created = false;
     break;
+  case KEYS_MODE:
+    _read_uid = false;
+    padprintln("Aproxime um cartao MIFARE Classic");
+    break;
   case SAVE_MODE:
   case ERASE_MODE:
   case CUSTOM_UID_MODE:
+  case VIEW_MODE:
+  case IDLE_MODE:
     break;
   }
   delay(300);
@@ -231,6 +238,13 @@ void TagOMatic::display_banner() {
   case SAVE_MODE:
     printSubtitle("MODO SALVAR");
     break;
+  case IDLE_MODE:
+  case VIEW_MODE:
+    printSubtitle("CONTEUDO DA TAG");
+    break;
+  case KEYS_MODE:
+    printSubtitle("TESTAR CHAVES");
+    break;
   }
 
   tft.setTextSize(FP);
@@ -253,6 +267,12 @@ void TagOMatic::dump_card_details() {
     padprintln("PMm: " + _rfid->printableUID.sak);
     padprintln("Codigo Sys: " + _rfid->printableUID.atqa);
   }
+  if (_rfid->totalPages > 0)
+    padprintln("Lidas: " + String(_rfid->dataPages) + "/" +
+               String(_rfid->totalPages));
+  const String ndef = _rfid->ndef_text();
+  if (!ndef.isEmpty())
+    padprintln(ndef.substring(0, ndef.indexOf('\n')));
   if (_rfid->pageReadStatus != RFIDInterface::SUCCESS)
     padprintln("[!] " + _rfid->statusMessage(_rfid->pageReadStatus));
 }
@@ -281,12 +301,12 @@ void TagOMatic::dump_ndef_details() {
     payload_type = "URI";
     break;
   case RFIDInterface::NDEF_TEXT:
-    payload_type = "Text";
+    payload_type = "Texto";
     break;
   }
 
-  padprintln("Payload type: " + payload_type);
-  padprintln("Payload size: " + String(_rfid->ndefMessage.payloadSize) +
+  padprintln("Tipo: " + payload_type);
+  padprintln("Tamanho: " + String(_rfid->ndefMessage.payloadSize) +
              " bytes");
 }
 
@@ -300,30 +320,13 @@ void TagOMatic::dump_scan_results() {
 }
 
 void TagOMatic::read_card() {
-  // Otimizado: reduzir delay para detecção mais rápida (de 2000ms para 500ms)
   if (millis() - _lastReadTime < 500)
     return;
 
-  // Otimizado: tentar múltiplas leituras para maior precisão
-  int attempts = 0;
-  bool success = false;
-  while (attempts < 3 && !success) {
-    if (_rfid->read() == RFIDInterface::SUCCESS) {
-      success = true;
-    } else if (willyConfigPins.rfidModule != M5_RFID2_MODULE) {
-      if (_rfid->read(1) == RFIDInterface::SUCCESS)
-        success = true;
-    }
-    attempts++;
-    if (!success)
-      vTaskDelay(10 / portTICK_PERIOD_MS); // Pequeno delay entre tentativas
-  }
-
-  if (!success)
+  // ISO14443A first, then FeliCa when the module supports it
+  if (_rfid->read() != RFIDInterface::SUCCESS &&
+      _rfid->read(1) != RFIDInterface::SUCCESS)
     return;
-
-  // Serial.print("Tag read status: ");
-  // Serial.println(_rfid->statusMessage(_rfid->pageReadStatus));
 
   display_banner();
   dump_card_details();
@@ -334,14 +337,14 @@ void TagOMatic::read_card() {
 }
 
 void TagOMatic::scan_cards() {
-  if (_rfid->read() != RFIDInterface::SUCCESS)
+  // Only the identification: no need to dump the memory of every tag
+  if (_rfid->read_uid() != RFIDInterface::SUCCESS &&
+      _rfid->read_uid(1) != RFIDInterface::SUCCESS)
     return;
 
-  if (_scanned_set.find(_rfid->printableUID.uid) == _scanned_set.end()) {
-    // Serial.println("New tag found: " + _rfid->printableUID.uid);
-    _scanned_set.insert(_rfid->printableUID.uid);
-    _scanned_tags.push_back(_rfid->printableUID.uid);
-  }
+  if (!_scanned_set.insert(_rfid->printableUID.uid).second)
+    return;
+  _scanned_tags.push_back(_rfid->printableUID.uid);
 
   display_banner();
   dump_scan_results();
@@ -353,7 +356,8 @@ void TagOMatic::check_card() {
   if (millis() - _lastReadTime < 2000)
     return;
 
-  if (_rfid->read() != RFIDInterface::SUCCESS)
+  if (_rfid->read() != RFIDInterface::SUCCESS &&
+      _rfid->read(1) != RFIDInterface::SUCCESS)
     return;
 
   display_banner();
@@ -363,302 +367,255 @@ void TagOMatic::check_card() {
   delayWithReturn(500);
 }
 
+// Shows how a write ended and goes back to reading. False when there is still
+// no tag in the field, so the caller keeps waiting for it.
+bool TagOMatic::finish_operation(int result, const char *success) {
+  if (result == RFIDInterface::TAG_NOT_PRESENT)
+    return false;
+  if (result == RFIDInterface::SUCCESS)
+    displaySuccess(success);
+  else
+    displayError(RFIDInterface::statusMessage(result));
+  delayWithReturn(1500);
+  set_state(READ_MODE);
+  return true;
+}
+
 void TagOMatic::clone_card() {
   int result = _rfid->clone();
-
-  switch (result) {
-  case RFIDInterface::TAG_NOT_PRESENT:
-    return;
-    break;
-  case RFIDInterface::NOT_IMPLEMENTED:
-    // Try to write data instead of cloning UID
-    result = _rfid->write();
-    if (result == RFIDInterface::SUCCESS) {
-      displaySuccess("Data written successfully (UID clone not supported).");
-    } else {
-      displayError("Failed to write data.");
-    }
-    break;
-  case RFIDInterface::TAG_NOT_MATCH:
-    displayError("Tag types do not match.");
-    break;
-  case RFIDInterface::SUCCESS:
-    displaySuccess("UID written successfully.");
-    break;
-  default:
-    displayError("Error writing UID to tag.");
-    break;
+  if (result == RFIDInterface::NOT_IMPLEMENTED) {
+    // No way to change the UID of this tag: copy the data instead
+    finish_operation(_rfid->write(), "Dados gravados (UID nao muda nesta tag)");
+  } else if (result == RFIDInterface::FAILURE) {
+    displayError("UID nao mudou: o cartao nao e regravavel");
+    delayWithReturn(1500);
+    set_state(READ_MODE);
+  } else {
+    finish_operation(result, "UID gravado e conferido");
   }
-
-  delayWithReturn(1000);
-  set_state(READ_MODE);
 }
 
 void TagOMatic::write_custom_uid() {
-  String custom_uid = keyboard("", _rfid->uid.size * 2, "UID (hex):");
+  const int digits = _rfid->uid.size * 2;
+  String custom_uid = hex_keyboard("", digits, "UID (hex):");
 
   custom_uid.trim();
-  custom_uid.replace(" ", "");
   custom_uid.toUpperCase();
 
   display_banner();
 
-  if (custom_uid.length() != _rfid->uid.size * 2) {
-    displayError("Invalid UID.", true);
+  bool valid = (int)custom_uid.length() == digits;
+  for (char c : custom_uid)
+    valid = valid && isxdigit(c);
+  if (!valid) {
+    if (custom_uid != "\x1B")
+      displayError("UID invalido: use " + String(digits) + " digitos", true);
     set_state(READ_MODE);
     return;
   }
 
-  _rfid->printableUID.uid = "";
-  for (size_t i = 0; i < custom_uid.length(); i += 2) {
-    _rfid->uid.uidByte[i / 2] =
-        strtoul(custom_uid.substring(i, i + 2).c_str(), NULL, 16);
-    String temp = custom_uid.substring(i, i + 2) + " ";
-    _rfid->printableUID.uid += temp;
+  String printable;
+  for (int i = 0; i < digits; i += 2) {
+    const String digit = custom_uid.substring(i, i + 2);
+    _rfid->uid.uidByte[i / 2] = strtoul(digit.c_str(), NULL, 16);
+    printable += (i ? " " : "") + digit;
   }
-  // trim removed
+  _rfid->printableUID.uid = printable;
 
   delayWithReturn(200);
   set_state(CLONE_MODE);
 }
 
 void TagOMatic::erase_card() {
-  int result = _rfid->erase();
-
-  switch (result) {
-  case RFIDInterface::TAG_NOT_PRESENT:
-    return;
-    break;
-  case RFIDInterface::SUCCESS:
-    displaySuccess("Tag erased successfully.");
-    break;
-  default:
-    displayError("Error erasing data from tag.");
-    break;
-  }
-
-  delayWithReturn(1000);
-  set_state(READ_MODE);
+  finish_operation(_rfid->erase(), "Tag apagada");
 }
 
 void TagOMatic::write_data() {
-  int result = -1;
-  if (_rfid->printableUID.picc_type != "FeliCa") {
-    result = _rfid->write();
-  } else {
-    result = _rfid->write(1);
-  }
-
-  switch (result) {
-  case RFIDInterface::TAG_NOT_PRESENT:
-    return;
-    break;
-  case RFIDInterface::TAG_NOT_MATCH:
-    displayError("Tag types do not match.");
-    break;
-  case RFIDInterface::SUCCESS:
-    displaySuccess("Tag written successfully.");
-    break;
-  default:
-    displayError("Error writing data to tag.");
-    break;
-  }
-
-  delayWithReturn(1000);
-  set_state(READ_MODE);
+  const bool felica = _rfid->printableUID.picc_type == "FeliCa";
+  finish_operation(_rfid->write(felica ? 1 : 0), "Dados gravados e conferidos");
 }
 
 void TagOMatic::write_ndef_data() {
   if (!_ndef_created) {
     create_ndef_message();
+    if (!_ndef_created) // cancelled
+      return set_state(READ_MODE);
     display_banner();
     dump_ndef_details();
   }
+  finish_operation(_rfid->write_ndef(), "NDEF gravado e conferido");
+}
 
-  int result = _rfid->write_ndef();
+void TagOMatic::view_dump() {
+  const String ndef = _rfid->ndef_text();
+  String pages = _rfid->strAllPages;
+  pages.replace("Page ", ""); // leaves more room for the data
+  ScrollableTextArea area("CONTEUDO DA TAG");
+  area.fromString("UID: " + _rfid->printableUID.uid + "\n" +
+                  _rfid->printableUID.picc_type + "\n" +
+                  (ndef.isEmpty() ? String("Sem NDEF legivel\n") : ndef) +
+                  pages);
+  area.show();
+  // Keeps the tag loaded, so it can still be saved or written
+  current_state = IDLE_MODE;
+  display_banner();
+  dump_card_details();
+}
 
-  switch (result) {
-  case RFIDInterface::TAG_NOT_PRESENT:
+void TagOMatic::test_keys() {
+  const int result = _rfid->find_keys();
+  if (result == RFIDInterface::TAG_NOT_PRESENT)
     return;
-    break;
-  case RFIDInterface::TAG_NOT_MATCH:
-    displayError("Tag is not MIFARE Ultralight.");
-    break;
-  case RFIDInterface::SUCCESS:
-    displaySuccess("Tag written successfully.");
-    break;
-  default:
-    displayError("Error writing data to tag.");
-    break;
+  if (result == RFIDInterface::NOT_IMPLEMENTED) {
+    finish_operation(result, "");
+    return;
   }
 
-  delayWithReturn(1000);
+  const String report = _rfid->key_report();
+  String uid_str = _rfid->printableUID.uid;
+  uid_str.replace(" ", "");
+  const String path = save_text("keys_" + uid_str, ".txt",
+                                "UID: " + _rfid->printableUID.uid +
+                                    "\nSetor Chave A Chave B\n" + report);
+
+  ScrollableTextArea area("CHAVES");
+  area.fromString(RFIDInterface::statusMessage(result) + "\n" +
+                  (path.isEmpty() ? String("Nao foi salvo no cartao")
+                                  : "Salvo em " + path) +
+                  "\nSetor Chave A Chave B\n" + report);
+  area.show();
   set_state(READ_MODE);
 }
 
 void TagOMatic::create_ndef_message() {
   options = {
-      {"Text", [this]() { create_ndef_text(); }},
+      {"Texto", [this]() { create_ndef_text(); }},
       {"URL", [this]() { create_ndef_url(); }},
   };
 
   loopOptions(options);
 }
 
-void TagOMatic::create_ndef_text() {
-  _rfid->ndefMessage.payloadType = RFIDInterface::NDEF_TEXT;
-  // byte uic = 0;
-  byte i;
-
-  _rfid->ndefMessage.payload[0] = 0x02; // language size
-  _rfid->ndefMessage.payload[1] = 0x65; // "en" language
-  _rfid->ndefMessage.payload[2] = 0x6E;
-
-  String ndef_data = keyboard("", NDEF_DATA_SIZE, "NDEF data:");
-
-  for (i = 0; i < ndef_data.length(); i++) {
-    _rfid->ndefMessage.payload[i + 3] = ndef_data.charAt(i);
-  }
-  _rfid->ndefMessage.payloadSize = i + 3;
-  _rfid->ndefMessage.messageSize = _rfid->ndefMessage.payloadSize + 4;
-
+// Copies the text after `offset` bytes of the payload already filled in
+void TagOMatic::finish_ndef(const String &text, byte offset) {
+  auto &message = _rfid->ndefMessage;
+  memcpy(message.payload + offset, text.c_str(), text.length());
+  message.payloadSize = text.length() + offset;
+  message.messageSize = message.payloadSize + 4;
   _ndef_created = true;
 }
 
+void TagOMatic::create_ndef_text() {
+  String text = keyboard("", NDEF_DATA_SIZE, "Texto:");
+  if (text.isEmpty() || text == "\x1B")
+    return;
+  _rfid->ndefMessage.payloadType = RFIDInterface::NDEF_TEXT;
+  memcpy(_rfid->ndefMessage.payload, "\x02pt", 3); // language size and code
+  finish_ndef(text, 3);
+}
+
 void TagOMatic::create_ndef_url() {
-  _rfid->ndefMessage.payloadType = RFIDInterface::NDEF_URI;
-  byte uic = 0;
-  String prefix = "";
-  byte i;
-
-  options = {
-      {"http://www.",
-       [&]() {
-         uic = 1;
-         prefix = "http://www.";
-       }},
-      {"https://www.",
-       [&]() {
-         uic = 2;
-         prefix = "https://www.";
-       }},
-      {"http://",
-       [&]() {
-         uic = 3;
-         prefix = "http://";
-       }},
-      {"https://",
-       [&]() {
-         uic = 4;
-         prefix = "https://";
-       }},
-      {"tel:",
-       [&]() {
-         uic = 5;
-         prefix = "tel:";
-       }},
-      {"mailto:",
-       [&]() {
-         uic = 6;
-         prefix = "mailto:";
-       }},
-      {"None",
-       [&]() {
-         uic = 0;
-         prefix = "None";
-       }},
-  };
-
+  // The position of each prefix is its code in the NDEF standard
+  static const char *const prefixes[] = {"Sem prefixo", "http://www.",
+                                         "https://www.", "http://", "https://",
+                                         "tel:", "mailto:"};
+  int code = -1;
+  options = {};
+  for (int i = 1; i <= 6; i++)
+    options.emplace_back(prefixes[i], [&code, i]() { code = i; });
+  options.emplace_back(prefixes[0], [&code]() { code = 0; });
   loopOptions(options);
+  if (code < 0)
+    return;
 
-  _rfid->ndefMessage.payload[0] = uic;
+  const String prefix = code ? prefixes[code] : "";
+  String url = keyboard(prefix, NDEF_DATA_SIZE, "URL:");
+  if (url.isEmpty() || url == "\x1B" || url == prefix)
+    return;
+  if (url.startsWith(prefix))
+    url = url.substring(prefix.length());
+  else
+    code = 0; // the prefix was changed on the keyboard: store it all
 
-  String ndef_data = keyboard(prefix, NDEF_DATA_SIZE, "NDEF data:");
-  ndef_data = ndef_data.substring(prefix.length());
-
-  for (i = 0; i < ndef_data.length(); i++) {
-    _rfid->ndefMessage.payload[i + 1] = ndef_data.charAt(i);
-  }
-  _rfid->ndefMessage.payloadSize = i + 1;
-  _rfid->ndefMessage.messageSize = _rfid->ndefMessage.payloadSize + 4;
-
-  _ndef_created = true;
+  _rfid->ndefMessage.payloadType = RFIDInterface::NDEF_URI;
+  _rfid->ndefMessage.payload[0] = code;
+  finish_ndef(url, 1);
 }
 
 void TagOMatic::load_file() {
   display_banner();
 
-  int result = _rfid->load();
-
-  if (result == RFIDInterface::SUCCESS) {
-    displaySuccess("File loaded.");
-    delay(500);
-    _read_uid = true;
-
-    options = {
-        {"Clone UID", [this]() { set_state(CLONE_MODE); }},
-        {"Write data", [this]() { set_state(WRITE_MODE); }},
-        {"Check tag", [this]() { set_state(CHECK_MODE); }},
-    };
-
-    loopOptions(options);
-  } else {
-    displayError("Error loading file.", true);
-    set_state(READ_MODE);
+  const int result = _rfid->load();
+  if (result == RFIDInterface::CANCELLED)
+    return set_state(READ_MODE);
+  if (result != RFIDInterface::SUCCESS) {
+    displayError("Arquivo nao e de uma tag valida", true);
+    return set_state(READ_MODE);
   }
+
+  _read_uid = true;
+  current_state = IDLE_MODE;
+  display_banner();
+  dump_card_details();
+  displaySuccess("Arquivo carregado");
+  delay(500);
+
+  options = {
+      {"Ver conteudo", [this]() { set_state(VIEW_MODE); }},
+      {"Clonar UID", [this]() { set_state(CLONE_MODE); }},
+      {"Gravar dados", [this]() { set_state(WRITE_MODE); }},
+      {"Verificar tag", [this]() { set_state(CHECK_MODE); }},
+  };
+  loopOptions(options);
 }
 
 void TagOMatic::save_file() {
   String uid_str = _rfid->printableUID.uid;
   uid_str.replace(" ", "");
-  String filename = keyboard(uid_str, 30, "File name:");
+  String filename = keyboard(uid_str, 30, "Nome do arquivo:");
 
+  // Back to idle, not to reading, so the tag stays loaded
+  current_state = IDLE_MODE;
   display_banner();
+  dump_card_details();
+  if (filename == "\x1B" || filename.isEmpty())
+    return;
 
-  int result = _rfid->save(filename);
-
-  if (result == RFIDInterface::SUCCESS) {
-    displaySuccess("File saved.");
-  } else {
-    displayError("Error writing file.");
-  }
-  delayWithReturn(1000);
-  set_state(READ_MODE);
+  if (_rfid->save(filename) == RFIDInterface::SUCCESS)
+    displaySuccess("Salvo em " + _rfid->lastSavedPath);
+  else
+    displayError("Erro ao gravar arquivo");
+  delayWithReturn(1500);
 }
 
 void TagOMatic::save_scan_result() {
+  String text = "Filetype: Willy RFID Scan Result\n";
+  for (const String &uid : _scanned_tags)
+    text += uid + "\n";
+  save_text("scan_result", ".rfidscan", text);
+}
+
+String TagOMatic::save_text(const String &name, const char *extension,
+                            const String &text) {
   FS *fs;
   if (!getFsStorage(fs))
-    return;
+    return "";
+  if (!fs->exists("/WillyRFID"))
+    fs->mkdir("/WillyRFID");
+  if (!fs->exists("/WillyRFID/Scans"))
+    fs->mkdir("/WillyRFID/Scans");
 
-  String filename = "scan_result";
+  const String base = "/WillyRFID/Scans/" + name;
+  String path = base + extension;
+  for (int i = 1; fs->exists(path); i++)
+    path = base + "_" + String(i) + extension;
 
-  if (!(*fs).exists("/WillyRFID"))
-    (*fs).mkdir("/WillyRFID");
-  if (!(*fs).exists("/WillyRFID/Scans"))
-    (*fs).mkdir("/WillyRFID/Scans");
-  if ((*fs).exists("/WillyRFID/Scans/" + filename + ".rfidscan")) {
-    int i = 1;
-    filename += "_";
-    while (
-        (*fs).exists("/WillyRFID/Scans/" + filename + String(i) + ".rfidscan"))
-      i++;
-    filename += String(i);
-  }
-  File file =
-      (*fs).open("/WillyRFID/Scans/" + filename + ".rfidscan", FILE_WRITE);
-
-  if (!file) {
-    return;
-  }
-
-  file.println("Filetype: Willy RFID Scan Result");
-  for (String uid : _scanned_tags) {
-    file.println(uid);
-  }
-
+  File file = fs->open(path, FILE_WRITE);
+  if (!file)
+    return "";
+  const bool complete = file.print(text) == text.length();
   file.close();
-  return;
+  return complete ? path : String();
 }
 
 // ========== MOD FOR JS INTERPRETER ========== Senape3000
@@ -690,7 +647,9 @@ String TagOMatic::read_tag_headless(int timeout_seconds) {
       result += "\"sak\":\"" + _rfid->printableUID.sak + "\",";
       result += "\"atqa\":\"" + _rfid->printableUID.atqa + "\",";
       result += "\"bcc\":\"" + _rfid->printableUID.bcc + "\",";
-      result += "\"pages\":\"" + _rfid->strAllPages + "\",";
+      String pages = _rfid->strAllPages;
+      pages.replace("\n", "\\n"); // a raw line break is not valid JSON
+      result += "\"pages\":\"" + pages + "\",";
       result += "\"totalPages\":" + String(_rfid->totalPages);
       result += "}";
       return result;
@@ -710,7 +669,7 @@ String TagOMatic::read_uid_headless(int timeout_seconds) {
   int readStatus = RFIDInterface::TAG_NOT_PRESENT;
 
   while ((millis() - startTime) < (uint32_t)(timeout_seconds * 1000)) {
-    readStatus = _rfid->read();
+    readStatus = _rfid->read_uid();
 
     if (readStatus == RFIDInterface::SUCCESS) {
       return _rfid->printableUID.uid;
@@ -796,102 +755,7 @@ int TagOMatic::load_file_headless(String filename) {
     return RFIDInterface::TAG_NOT_PRESENT; // File not found
   }
 
-  // Open file
-  File file = (*fs).open(filepath, FILE_READ);
-  if (!file) {
-    return RFIDInterface::FAILURE;
-  }
-
-  // Parse file .rfid (standard RFID format for Willy)
-
-  // Filetype: Willy RFID File
-  // Version: 1
-  // Device type: <tipo>
-  // UID: <uid>
-  // SAK: <sak>
-  // ATQA: <atqa>
-  // Page <n>: <data>
-  // ...
-
-  String line;
-  _rfid->strAllPages = "";
-  _rfid->totalPages = 0;
-  _rfid->dataPages = 0;
-
-  while (file.available()) {
-    line = file.readStringUntil('\n');
-    line.trim();
-
-    if (line.startsWith("Device type:")) {
-      _rfid->printableUID.picc_type = line.substring(12);
-      _rfid->printableUID.picc_type.trim();
-      _rfid->printableUID.picc_type.replace("\r", ""); // ← Remove \r Windows
-      _rfid->printableUID.picc_type.replace("\n", ""); // ← Remove \n
-
-    } else if (line.startsWith("UID:")) {
-      _rfid->printableUID.uid = line.substring(5);
-      _rfid->printableUID.uid.trim();
-
-      // Parse UID bytes
-      String uidStr = _rfid->printableUID.uid;
-      uidStr.replace(" ", "");
-      _rfid->uid.size = uidStr.length() / 2;
-      for (int i = 0; i < (int)_rfid->uid.size && i < 10; i++) {
-        _rfid->uid.uidByte[i] =
-            strtoul(uidStr.substring(i * 2, i * 2 + 2).c_str(), NULL, 16);
-      }
-      // CALCULATE BCC (Block Check Character)
-
-      if (_rfid->uid.size > 0) {
-        byte bcc = 0;
-        for (int i = 0; i < _rfid->uid.size; i++) {
-          bcc ^= _rfid->uid.uidByte[i];
-        }
-
-        char bccStr[3];
-        sprintf(bccStr, "%02X", bcc);
-        _rfid->printableUID.bcc = String(bccStr);
-      }
-    } else if (line.startsWith("SAK:")) {
-      _rfid->printableUID.sak = line.substring(5);
-      _rfid->printableUID.sak.trim();
-      // SAK from string to byte
-      _rfid->uid.sak = strtoul(_rfid->printableUID.sak.c_str(), NULL, 16);
-
-    } else if (line.startsWith("ATQA:")) {
-      _rfid->printableUID.atqa = line.substring(6);
-      _rfid->printableUID.atqa.trim();
-      // ATQA from string to byte array
-      String atqaStr = _rfid->printableUID.atqa;
-      atqaStr.replace(" ", "");
-      if (atqaStr.length() >= 4) {
-        _rfid->uid.atqaByte[0] =
-            strtoul(atqaStr.substring(0, 2).c_str(), NULL, 16);
-        _rfid->uid.atqaByte[1] =
-            strtoul(atqaStr.substring(2, 4).c_str(), NULL, 16);
-      }
-    } else if (line.startsWith("Page ") || line.startsWith("Block ")) {
-      // Format: "Page 0: AA BB CC DD" (or "Block N:" for FeliCa)
-      _rfid->strAllPages += line + "\n";
-      _rfid->totalPages++;
-
-    } else if (line.startsWith("Pages total:")) {
-      _rfid->dataPages = line.substring(12).toInt();
-    }
-  }
-
-  _rfid->strAllPages.trim();
-  file.close();
-
-  // Check Readed UID
-  if (_rfid->printableUID.uid.isEmpty()) {
-    return RFIDInterface::FAILURE;
-  }
-
-  _rfid->pageReadSuccess = true;
-  _rfid->pageReadStatus = RFIDInterface::SUCCESS;
-
-  return RFIDInterface::SUCCESS;
+  return _rfid->load_from(filepath);
 }
 
 #endif

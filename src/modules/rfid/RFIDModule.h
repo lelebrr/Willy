@@ -24,9 +24,6 @@ public:
   int getPriority() const override { return 90; }
   bool executeCommand(const String &command, JsonDocument &result) override;
 
-  // Funcionalidades RFID específicas
-  bool readRFID();
-
 private:
   std::shared_ptr<SystemModel> model_;
   std::shared_ptr<SystemView> view_;

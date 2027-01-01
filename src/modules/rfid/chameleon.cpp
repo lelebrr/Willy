@@ -9,7 +9,10 @@
 #include "chameleon.h"
 #include "core/display.h"
 #include "core/mykeyboard.h"
+#include "core/type_convertion.h"
 #include "globals.h"
+#include "tag_dump.h"
+#include "tag_layout.h"
 
 Chameleon::Chameleon() { setup(); }
 
@@ -222,13 +225,17 @@ void Chameleon::setMode(AppMode mode) {
     padprintln("");
     break;
 
+  case HF_WRITE_MODE:
+    padprintln("Aproxime a tag que vai receber:");
+    padprintln(String(dataPages) + " blocos de dados");
+    padprintln("");
+    break;
+
+  case CHANGE_SLOT_MODE:
   case LF_SAVE_MODE:
   case HF_SAVE_MODE:
   case BATTERY_INFO_MODE:
   case FACTORY_RESET_MODE:
-    break;
-  default:
-    padprintln("Mode not supported");
     break;
   }
   delayWithReturn(300);
@@ -238,6 +245,9 @@ void Chameleon::displayBanner() {
   drawMainBorderWithTitle("CHAMELEON");
 
   switch (currentMode) {
+  case CHANGE_SLOT_MODE:
+    printSubtitle("TROCAR SLOT");
+    break;
   case BATTERY_INFO_MODE:
     printSubtitle("INFO BATERIA");
     break;
@@ -307,6 +317,7 @@ void Chameleon::dumpHFCardDetails() {
   padprintln("UID: " + printableHFUID.uid);
   padprintln("ATQA: " + printableHFUID.atqa);
   padprintln("SAK: " + printableHFUID.sak);
+  padprintln("Lidos: " + String(dataPages) + "/" + String(totalPages));
   if (!pageReadSuccess)
     padprintln("[!] Falha ao ler blocos de dados");
 }
@@ -321,7 +332,7 @@ void Chameleon::dumpScanResults() {
 }
 
 uint8_t Chameleon::selectSlot() {
-  uint8_t slot = 1;
+  uint8_t slot = 0; // none chosen
   options = {
       {"1", [&]() { slot = 1; }}, {"2", [&]() { slot = 2; }},
       {"3", [&]() { slot = 3; }}, {"4", [&]() { slot = 4; }},
@@ -334,8 +345,7 @@ uint8_t Chameleon::selectSlot() {
 }
 
 bool Chameleon::isMifareClassic(byte sak) {
-  return (sak == 0x08 || sak == 0x09 || sak == 0x10 || sak == 0x11 ||
-          sak == 0x18 || sak == 0x19);
+  return TagLayout::classicSectors(sak) > 0;
 }
 
 // HW Methods
@@ -344,11 +354,14 @@ void Chameleon::getBatteryInfo() {
   if (_battery_set)
     return;
 
-  chmUltra.cmdBatteryInfo();
+  const bool success =
+      chmUltra.cmdBatteryInfo() && chmUltra.cmdResponse.dataSize >= 3;
 
   displayBanner();
   padprintln("");
-  padprintln("Bateria " + String(chmUltra.cmdResponse.data[2]) + "%");
+  padprintln(success
+                 ? "Bateria " + String(chmUltra.cmdResponse.data[2]) + "%"
+                 : String("Bateria: sem resposta"));
 
   _battery_set = true;
 
@@ -357,6 +370,8 @@ void Chameleon::getBatteryInfo() {
 
 void Chameleon::changeActiveSlot() {
   uint8_t slot = selectSlot();
+  if (!slot)
+    return setMode(BATTERY_INFO_MODE);
 
   displayBanner();
 
@@ -423,7 +438,7 @@ void Chameleon::scanLFTags() {
   formatLFUID();
 
   if (_scanned_set.find(printableLFUID) == _scanned_set.end()) {
-    Serial.println("New LF tag found: " + printableLFUID);
+    Serial.println("Nova tag LF: " + printableLFUID);
     _scanned_set.insert(printableLFUID);
     _scanned_tags.push_back({"LF", printableLFUID});
   }
@@ -449,25 +464,17 @@ void Chameleon::cloneLFTag() {
 }
 
 void Chameleon::customLFUid() {
-  String custom_uid = keyboard("", 10, "UID (hex):");
-
-  custom_uid.trim();
-  custom_uid.replace(" ", "");
-  custom_uid.toUpperCase();
+  const String custom_uid = hex_keyboard("", 10, "UID (hex):");
 
   displayBanner();
 
-  if (custom_uid.length() != 10) {
-    displayError("UID Invalido", true);
+  printableLFUID = custom_uid;
+  if (!parseLFUID()) {
+    if (custom_uid != "\x1B")
+      displayError("UID Invalido", true);
     return setMode(BATTERY_INFO_MODE);
   }
-
-  printableLFUID = "";
-  for (size_t i = 0; i < custom_uid.length(); i += 2) {
-    printableLFUID += custom_uid.substring(i, i + 2) + " ";
-  }
-  printableLFUID.trim();
-  parseLFUID();
+  _lf_read_uid = true;
 
   options = {
       {"Clonar UID", [this]() { setMode(LF_CLONE_MODE); }},
@@ -478,6 +485,8 @@ void Chameleon::customLFUid() {
 
 void Chameleon::emulateLF() {
   uint8_t slot = selectSlot();
+  if (!slot)
+    return setMode(BATTERY_INFO_MODE);
 
   displayBanner();
 
@@ -517,6 +526,8 @@ void Chameleon::saveFileLF() {
   String data = printableLFUID;
   data.replace(" ", "");
   String filename = keyboard(data, 30, "Nome do arquivo:");
+  if (filename == "\x1B" || filename.isEmpty())
+    return setMode(BATTERY_INFO_MODE);
 
   displayBanner();
 
@@ -547,6 +558,7 @@ bool Chameleon::readFileLF() {
 
   String line;
   String strData;
+  printableLFUID = "";
 
   while (file.available()) {
     line = file.readStringUntil('\n');
@@ -558,9 +570,7 @@ bool Chameleon::readFileLF() {
 
   file.close();
   vTaskDelay(pdMS_TO_TICKS(100));
-  parseLFUID();
-
-  return true;
+  return parseLFUID();
 }
 
 bool Chameleon::writeFileLF(String filename) {
@@ -593,25 +603,18 @@ bool Chameleon::writeFileLF(String filename) {
 }
 
 void Chameleon::formatLFUID() {
-  printableLFUID = "";
-  for (byte i = 0; i < chmUltra.lfTagData.size; i++) {
-    printableLFUID += chmUltra.lfTagData.uidByte[i] < 0x10 ? " 0" : " ";
-    printableLFUID += String(chmUltra.lfTagData.uidByte[i], HEX);
-  }
-  printableLFUID.trim();
-  printableLFUID.toUpperCase();
+  printableLFUID =
+      hexToStr(chmUltra.lfTagData.uidByte, chmUltra.lfTagData.size);
 }
 
-void Chameleon::parseLFUID() {
-  String strUID = printableLFUID;
-  strUID.trim();
-  strUID.replace(" ", "");
-
-  lfTagData.size = strUID.length() / 2;
-  for (size_t i = 0; i < strUID.length(); i += 2) {
-    lfTagData.uidByte[i / 2] =
-        strtoul(strUID.substring(i, i + 2).c_str(), NULL, 16);
-  }
+// EM410x only: the one the Chameleon emulates and writes has 5 bytes
+bool Chameleon::parseLFUID() {
+  if (parse_hex(printableLFUID, lfTagData.uidByte,
+                sizeof(lfTagData.uidByte)) != 5)
+    return false;
+  lfTagData.size = 5;
+  printableLFUID = hexToStr(lfTagData.uidByte, lfTagData.size);
+  return true;
 }
 
 // HF Methods
@@ -624,6 +627,7 @@ void Chameleon::readHFTag() {
     return;
 
   displayInfo("Lendo blocos de dados...");
+  chmUltra.tagVersion.size = 0; // the version of the previous tag
   if (chmUltra.hfTagData.sak == 0x00)
     chmUltra.cmdMfuVersion();
 
@@ -647,7 +651,7 @@ void Chameleon::scanHFTags() {
   formatHFData();
 
   if (_scanned_set.find(printableHFUID.uid) == _scanned_set.end()) {
-    Serial.println("New HF tag found: " + printableHFUID.uid);
+    Serial.println("Nova tag HF: " + printableHFUID.uid);
     _scanned_set.insert(printableHFUID.uid);
     _scanned_tags.push_back({"HF", printableHFUID.uid});
   }
@@ -659,6 +663,11 @@ void Chameleon::scanHFTags() {
 }
 
 void Chameleon::cloneHFTag() {
+  if (!isMifareClassic(hfTagData.sak) || hfTagData.size != 4) {
+    displayError("So clona MIFARE Classic com UID de 4 bytes", true);
+    return setMode(BATTERY_INFO_MODE);
+  }
+
   if (!chmUltra.cmd14aScan())
     return;
 
@@ -667,7 +676,9 @@ void Chameleon::cloneHFTag() {
     return;
   }
 
-  if (chmUltra.cmdMfSetUid(hfTagData.uidByte, hfTagData.size)) {
+  if (!findKey(0)) {
+    displayError("Nenhuma chave conhecida abriu a tag", true);
+  } else if (chmUltra.cmdMfSetUid(hfTagData.uidByte, hfTagData.size)) {
     displaySuccess("UID gravado com sucesso.");
     delayWithReturn(1000);
   } else {
@@ -697,34 +708,31 @@ void Chameleon::writeHFData() {
 }
 
 void Chameleon::customHFUid() {
-  String custom_uid = keyboard("", 14, "UID (hex):");
-
-  custom_uid.trim();
-  custom_uid.replace(" ", "");
-  custom_uid.toUpperCase();
+  const String custom_uid = hex_keyboard("", 14, "UID (hex):");
 
   displayBanner();
 
-  if (custom_uid.length() != 8 && custom_uid.length() != 14) {
-    displayError("Invalid UID", true);
+  const bool shortUid = custom_uid.length() == 8;
+  printableHFUID.uid = custom_uid;
+  printableHFUID.sak = shortUid ? "08" : "00";
+  printableHFUID.atqa = shortUid ? "0004" : "0044";
+  // Only the UID: the data of the previous tag does not belong to it
+  strAllPages = "";
+  dataPages = 0;
+  totalPages = 0;
+  pageReadSuccess = true;
+  if (!parseHFData()) {
+    if (custom_uid != "\x1B")
+      displayError("UID Invalido", true);
     return setMode(BATTERY_INFO_MODE);
   }
-
-  printableHFUID.uid = "";
-  for (size_t i = 0; i < custom_uid.length(); i += 2) {
-    printableHFUID.uid += custom_uid.substring(i, i + 2) + " ";
-  }
-  printableHFUID.uid.trim();
-
-  printableHFUID.sak = custom_uid.length() == 8 ? "08" : "00";
-  printableHFUID.atqa = custom_uid.length() == 8 ? "0004" : "0044";
-  pageReadSuccess = true;
-  parseHFData();
+  chmUltra.tagVersion.size = 0;
   printableHFUID.piccType = chmUltra.getTagTypeStr(hfTagData.sak);
+  _hf_read_uid = true;
 
   options = {
-      {"Clone UID", [this]() { setMode(HF_CLONE_MODE); }},
-      {"Emulate", [this]() { setMode(HF_EMULATION_MODE); }},
+      {"Clonar UID", [this]() { setMode(HF_CLONE_MODE); }},
+      {"Emular", [this]() { setMode(HF_EMULATION_MODE); }},
   };
   loopOptions(options);
 }
@@ -735,29 +743,34 @@ void Chameleon::emulateHF() {
     return setMode(BATTERY_INFO_MODE);
   }
 
+  // The dump is uploaded in order from block 0: what could not be read goes as
+  // an empty block with the factory trailer, so the rest stays in its place
+  const int blocks = TagLayout::firstBlock(
+      TagLayout::classicSectors(hfTagData.sak));
   String strDump = "";
-  String strData = "";
-  String line = "";
-  int startIndex = 0;
-  int finalIndex;
-
-  while (true) {
-    finalIndex = strAllPages.indexOf("\n", startIndex);
-    if (finalIndex == -1)
-      finalIndex = strAllPages.length();
-
-    line = strAllPages.substring(startIndex, finalIndex);
-    if (line.length() < 5)
-      break;
-
-    strData = line.substring(line.indexOf(":") + 1);
-    strData.trim();
-    strDump += strData;
-
-    startIndex = finalIndex + 1;
+  if (!strAllPages.isEmpty()) {
+    strDump.reserve(blocks * 32);
+    int next = 0;
+    auto fill = [&](int until) {
+      for (; next < until; next++)
+        strDump += TagLayout::isTrailer(next)
+                       ? "FFFFFFFFFFFFFF078069FFFFFFFFFFFF"
+                       : "00000000000000000000000000000000";
+    };
+    for_each_page(strAllPages, [&](int page, byte *data, int size) {
+      if (size != 16 || page < next || page >= blocks)
+        return true;
+      fill(page);
+      for (int i = 0; i < 16; i++) {
+        char hex[3];
+        snprintf(hex, sizeof(hex), "%02X", data[i]);
+        strDump += hex;
+      }
+      next++;
+      return true;
+    });
+    fill(blocks);
   }
-  strDump.trim();
-  strDump.replace(" ", "");
 
   uint8_t slot = selectSlot();
 
@@ -772,10 +785,11 @@ void Chameleon::emulateHF() {
       chmUltra.cmdMfEconfig(hfTagData.uidByte, hfTagData.size,
                             hfTagData.atqaByte, hfTagData.sak) &&
       chmUltra.cmdChangeMode(chmUltra.HW_MODE_EMULATOR)) {
-    displaySuccess("Emulation successful.");
+    displaySuccess(pageReadSuccess ? "Emulacao com sucesso."
+                                   : "Emulando: copia incompleta");
     delayWithReturn(1000);
   } else {
-    displayError("Error emulating HF tag.", true);
+    displayError("Erro ao emular tag HF.", true);
   }
 
   setMode(BATTERY_INFO_MODE);
@@ -792,7 +806,6 @@ void Chameleon::loadFileHF() {
     options = {
         {"Clonar UID", [this]() { setMode(HF_CLONE_MODE); }},
         {"Gravar Dados", [this]() { setMode(HF_WRITE_MODE); }},
-        // {"Write Data",  [this]() { setMode(HF_WRITE_MODE); }},
         {"Emular", [this]() { setMode(HF_EMULATION_MODE); }},
     };
     loopOptions(options);
@@ -806,6 +819,8 @@ void Chameleon::saveFileHF() {
   String uid_str = printableHFUID.uid;
   uid_str.replace(" ", "");
   String filename = keyboard(uid_str, 30, "Nome do arquivo:");
+  if (filename == "\x1B" || filename.isEmpty())
+    return setMode(BATTERY_INFO_MODE);
 
   displayBanner();
 
@@ -837,7 +852,10 @@ bool Chameleon::readFileHF() {
 
   String line;
   String strData;
+  printableHFUID = {};
   strAllPages = "";
+  dataPages = 0;
+  totalPages = 0;
   pageReadSuccess = true;
 
   while (file.available()) {
@@ -853,18 +871,18 @@ bool Chameleon::readFileHF() {
     if (line.startsWith("ATQA:"))
       printableHFUID.atqa = strData;
     if (line.startsWith("Pages total:"))
-      dataPages = strData.toInt();
+      totalPages = strData.toInt();
     if (line.startsWith("Pages read:"))
       pageReadSuccess = false;
-    if (line.startsWith("Page "))
+    if (line.startsWith("Page ")) {
       strAllPages += line + "\n";
+      dataPages++;
+    }
   }
 
   file.close();
   vTaskDelay(pdMS_TO_TICKS(100));
-  parseHFData();
-
-  return true;
+  return parseHFData();
 }
 
 bool Chameleon::writeFileHF(String filename) {
@@ -895,7 +913,7 @@ bool Chameleon::writeFileHF(String filename) {
   file.println("SAK: " + printableHFUID.sak);
   file.println("ATQA: " + printableHFUID.atqa);
   file.println("# Memory dump");
-  file.println("Pages total: " + String(dataPages));
+  file.println("Pages total: " + String(totalPages));
   if (!pageReadSuccess)
     file.println("Pages read: " + String(dataPages));
   file.print(strAllPages);
@@ -908,81 +926,63 @@ bool Chameleon::writeFileHF(String filename) {
 bool Chameleon::readHFDataBlocks() {
   dataPages = 0;
   totalPages = 0;
-  bool readSuccess = false;
   strAllPages = "";
 
-  switch (chmUltra.hfTagData.sak) {
-  case 0x08:
-  case 0x09:
-  case 0x10:
-  case 0x11:
-  case 0x18:
-  case 0x19:
-    readSuccess = readMifareClassicDataBlocks({});
-    break;
-
-  case 0x00:
-    readSuccess = readMifareUltralightDataBlocks();
-    break;
-
-  default:
-    break;
-  }
-
-  return readSuccess;
+  if (isMifareClassic(chmUltra.hfTagData.sak))
+    return readMifareClassicDataBlocks();
+  if (chmUltra.hfTagData.sak == 0x00)
+    return readMifareUltralightDataBlocks();
+  return false;
 }
 
-bool Chameleon::readMifareClassicDataBlocks(uint8_t *key) {
-  // bool sectorReadSuccess; // Removed unused variable
+void Chameleon::addPage(int page, const uint8_t *data, int size) {
+  strAllPages += "Page " + String(page) + ": " +
+                 hexToStr(const_cast<uint8_t *>(data), size) + "\n";
+  dataPages++;
+}
 
-  switch (chmUltra.hfTagData.sak) {
-  case 0x09:
-    totalPages = 20; // 320 bytes / 16 bytes per page
-    break;
-
-  case 0x08:
-    totalPages = 64; // 1024 bytes / 16 bytes per page
-    break;
-
-  case 0x18:
-    totalPages = 256; // 4096 bytes / 16 bytes per page
-    break;
-
-  case 0x19:
-    totalPages = 128; // 2048 bytes / 16 bytes per page
-    break;
-
-  default: // Should not happen. Ignore.
-    break;
+// Leaves in chmUltra.mifareKey the key A that opens this block. The library
+// ignores the key given to the read and write commands and always uses that one.
+bool Chameleon::findKey(uint8_t block) {
+  if (chmUltra.cmdMfReadBlock(block, chmUltra.mifareKey))
+    return true; // most cards repeat the key in every sector
+  for (const auto &key : known_mifare_keys()) {
+    memcpy(chmUltra.mifareKey, key.data(), key.size());
+    if (chmUltra.cmdMfReadBlock(block, chmUltra.mifareKey))
+      return true;
   }
+  return false;
+}
 
-  String strPage;
+bool Chameleon::readMifareClassicDataBlocks() {
+  const int sectors = TagLayout::classicSectors(chmUltra.hfTagData.sak);
+  totalPages = TagLayout::firstBlock(sectors);
 
-  for (byte i = 0; i < totalPages; i++) {
-    if (!chmUltra.cmdMfReadBlock(i, key))
-      return false;
+  for (int sector = 0; sector < sectors && !returnToMenu; sector++) {
+    const int first = TagLayout::firstBlock(sector);
+    progressHandler(sector + 1, sectors, "Lendo setores");
+    if (check(EscPress))
+      break;
+    if (!findKey(first))
+      continue; // the other sectors can still be read
 
-    strPage = "";
-    for (byte index = 0; index < chmUltra.cmdResponse.dataSize; index++) {
-      strPage += chmUltra.cmdResponse.data[index] < 0x10 ? F(" 0") : F(" ");
-      strPage += String(chmUltra.cmdResponse.data[index], HEX);
+    for (int block = first; block < first + TagLayout::sectorSize(sector);
+         block++) {
+      if (!chmUltra.cmdMfReadBlock(block, chmUltra.mifareKey) ||
+          chmUltra.cmdResponse.dataSize < 16)
+        continue;
+      // The card hides key A: store the one that opened the sector
+      if (TagLayout::isTrailer(block))
+        memcpy(chmUltra.cmdResponse.data, chmUltra.mifareKey, 6);
+      addPage(block, chmUltra.cmdResponse.data, 16);
     }
-    strPage.trim();
-    strPage.toUpperCase();
-
-    strAllPages += "Page " + String(dataPages) + ": " + strPage + "\n";
-    dataPages++;
   }
 
-  return true;
+  return dataPages == totalPages;
 }
 
 bool Chameleon::readMifareUltralightDataBlocks() {
-  String strPage;
-
-  ChameleonUltra::TagType tagType = chmUltra.getTagType(chmUltra.hfTagData.sak);
-
-  switch (tagType) {
+  switch (chmUltra.getTagType(chmUltra.hfTagData.sak)) {
   case ChameleonUltra::NTAG_210:
   case ChameleonUltra::MF0UL11:
     totalPages = 20;
@@ -1001,130 +1001,92 @@ bool Chameleon::readMifareUltralightDataBlocks() {
     totalPages = 231;
     break;
   default:
-    totalPages = 256;
+    totalPages = 0; // does not say its size: read until it refuses
     break;
   }
 
-  for (byte i = 0; i < totalPages; i++) {
-    if (!chmUltra.cmdMfuReadPage(i))
-      return false;
-    if (chmUltra.cmdResponse.dataSize == 0)
+  const int limit = totalPages ? totalPages : 256;
+  // Each read returns 4 pages
+  for (int page = 0; page < limit; page += 4) {
+    if (!chmUltra.cmdMfuReadPage(page) || chmUltra.cmdResponse.dataSize < 16)
       break;
-
-    strPage = "";
-    for (byte index = 0; index < chmUltra.cmdResponse.dataSize; index++) {
-      strPage += chmUltra.cmdResponse.data[index] < 0x10 ? F(" 0") : F(" ");
-      strPage += String(chmUltra.cmdResponse.data[index], HEX);
-    }
-    strPage.trim();
-    strPage.toUpperCase();
-
-    strAllPages += "Page " + String(dataPages) + ": " + strPage + "\n";
-    dataPages++;
+    for (int i = 0; i < 4 && page + i < limit; i++)
+      addPage(page + i, chmUltra.cmdResponse.data + i * 4, 4);
   }
 
-  return true;
+  if (!totalPages)
+    totalPages = std::max(dataPages, 16); // the smallest one has 16 pages
+  return dataPages == totalPages;
 }
 
 bool Chameleon::writeHFDataBlocks() {
-  String pageLine = "";
-  String strBytes = "";
-  int lineBreakIndex;
-  int pageIndex;
-  bool blockWriteSuccess;
-  int totalSize = strAllPages.length();
+  const bool classic = isMifareClassic(chmUltra.hfTagData.sak);
+  if (!classic && chmUltra.hfTagData.sak != 0x00)
+    return false;
 
-  while (strAllPages.length() > 0) {
-    lineBreakIndex = strAllPages.indexOf("\n");
-    pageLine = strAllPages.substring(0, lineBreakIndex);
-    strAllPages = strAllPages.substring(lineBreakIndex + 1);
+  uint8_t cc[16] = {};
+  for_each_page(strAllPages, [&](int page, byte *data, int size) {
+    if (page == 3)
+      memcpy(cc, data, size);
+    return page < 3;
+  });
+  const int end = classic ? totalPages : TagLayout::userEnd(totalPages, cc);
+  int openSector = -1;
+  int written = 0;
+  bool success = true;
 
-    pageIndex = pageLine.substring(5, pageLine.indexOf(":")).toInt();
-    strBytes = pageLine.substring(pageLine.indexOf(":") + 1);
-    strBytes.trim();
-    strBytes.replace(" ", "");
-
-    byte size = strBytes.length() / 2;
-    byte buffer[size];
-    for (size_t i = 0; i < strBytes.length(); i += 2) {
-      buffer[i / 2] = strtoul(strBytes.substring(i, i + 2).c_str(), NULL, 16);
+  // The UID, lock bits, configuration and keys of the tag are never written
+  for_each_page(strAllPages, [&](int page, byte *data, int size) {
+    if (page >= end || size != (classic ? 16 : 4))
+      return true;
+    if (classic) {
+      if (page == 0 || TagLayout::isTrailer(page))
+        return true;
+      const int sector = TagLayout::sectorOf(page);
+      if (sector != openSector && !findKey(page))
+        return success = false;
+      openSector = sector;
+      success = chmUltra.cmdMfWriteBlock(page, chmUltra.mifareKey, data, 16) &&
+                chmUltra.cmdMfReadBlock(page, chmUltra.mifareKey);
+    } else {
+      if (page < 4)
+        return true;
+      success = chmUltra.cmdMfuWritePage(page, data, 4) &&
+                chmUltra.cmdMfuReadPage(page);
     }
+    // Read back: a tag can answer to a write that it did not do
+    success = success && chmUltra.cmdResponse.dataSize >= size &&
+              memcmp(chmUltra.cmdResponse.data, data, size) == 0;
+    written++;
+    progressHandler(page + 1, end, "Gravando blocos...");
+    return success;
+  });
 
-    blockWriteSuccess = false;
-    if (isMifareClassic(chmUltra.hfTagData.sak)) {
-      if (pageIndex == 0 || (pageIndex + 1) % 4 == 0)
-        continue; // Data blocks for MIFARE Classic
-      blockWriteSuccess = chmUltra.cmdMfWriteBlock(pageIndex, {}, buffer, size);
-    } else if (chmUltra.hfTagData.sak == 0x00) {
-      if (pageIndex < 4 || pageIndex >= dataPages - 5)
-        continue; // Data blocks for NTAG21X
-      blockWriteSuccess = chmUltra.cmdMfuWritePage(pageIndex, buffer, size);
-    }
-
-    if (!blockWriteSuccess)
-      return false;
-
-    progressHandler(totalSize - strAllPages.length(), totalSize,
-                    "Writing data blocks...");
-  }
-
-  return true;
+  return success && written > 0;
 }
 
 void Chameleon::formatHFData() {
+  auto &tag = chmUltra.hfTagData;
+  printableHFUID.piccType = chmUltra.getTagTypeStr(tag.sak);
+  printableHFUID.sak = hexToStr(&tag.sak, 1);
+  printableHFUID.uid = hexToStr(tag.uidByte, tag.size);
+  printableHFUID.atqa = hexToStr(tag.atqaByte, 2);
+
   byte bcc = 0;
-
-  printableHFUID.piccType = chmUltra.getTagTypeStr(chmUltra.hfTagData.sak);
-
-  printableHFUID.sak = chmUltra.hfTagData.sak < 0x10 ? "0" : "";
-  printableHFUID.sak += String(chmUltra.hfTagData.sak, HEX);
-  printableHFUID.sak.toUpperCase();
-
-  // UID
-  printableHFUID.uid = "";
-  for (byte i = 0; i < chmUltra.hfTagData.size; i++) {
-    printableHFUID.uid += chmUltra.hfTagData.uidByte[i] < 0x10 ? " 0" : " ";
-    printableHFUID.uid += String(chmUltra.hfTagData.uidByte[i], HEX);
-    bcc = bcc ^ chmUltra.hfTagData.uidByte[i];
-  }
-  printableHFUID.uid.trim();
-  printableHFUID.uid.toUpperCase();
-
-  // BCC
-  printableHFUID.bcc = bcc < 0x10 ? "0" : "";
-  printableHFUID.bcc += String(bcc, HEX);
-  printableHFUID.bcc.toUpperCase();
-
-  // ATQA
-  printableHFUID.atqa = "";
-  for (byte i = 0; i < 2; i++) {
-    printableHFUID.atqa += chmUltra.hfTagData.atqaByte[i] < 0x10 ? " 0" : " ";
-    printableHFUID.atqa += String(chmUltra.hfTagData.atqaByte[i], HEX);
-  }
-  printableHFUID.atqa.trim();
-  printableHFUID.atqa.toUpperCase();
+  for (byte i = 0; i < tag.size; i++)
+    bcc ^= tag.uidByte[i];
+  printableHFUID.bcc = hexToStr(&bcc, 1);
 }
 
-void Chameleon::parseHFData() {
-  String strUID = printableHFUID.uid;
-  strUID.trim();
-  strUID.replace(" ", "");
-  hfTagData.size = strUID.length() / 2;
-  for (size_t i = 0; i < strUID.length(); i += 2) {
-    hfTagData.uidByte[i / 2] =
-        strtoul(strUID.substring(i, i + 2).c_str(), NULL, 16);
-  }
-
-  printableHFUID.sak.trim();
-  hfTagData.sak = strtoul(printableHFUID.sak.c_str(), NULL, 16);
-
-  String strATQA = printableHFUID.atqa;
-  strATQA.trim();
-  strATQA.replace(" ", "");
-  for (size_t i = 0; i < strATQA.length(); i += 2) {
-    hfTagData.atqaByte[i / 2] =
-        strtoul(strATQA.substring(i, i + 2).c_str(), NULL, 16);
-  }
+bool Chameleon::parseHFData() {
+  const int size = parse_hex(printableHFUID.uid, hfTagData.uidByte,
+                             sizeof(hfTagData.uidByte));
+  if (size != 4 && size != 7 && size != 10)
+    return false;
+  hfTagData.size = size;
+  printableHFUID.uid = hexToStr(hfTagData.uidByte, size);
+  return parse_hex(printableHFUID.sak, &hfTagData.sak, 1) == 1 &&
+         parse_hex(printableHFUID.atqa, hfTagData.atqaByte, 2) == 2;
 }
 
 void Chameleon::saveScanResult() {

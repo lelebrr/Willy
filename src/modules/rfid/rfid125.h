@@ -12,6 +12,7 @@
 #include <globals.h>
 
 #define RFID125_PACKET_SIZE 14
+#define RFID125_UID_SIZE 5
 #define RFID125_START_MARK 0x02
 #define RFID125_END_MARK 0x03
 #if !defined(RFID125_RX_PIN) || !defined(RFID125_TX_PIN)
@@ -23,11 +24,6 @@ class RFID125 {
 public:
     enum RFID125_State {
         READ_MODE,
-        // CLONE_MODE,
-        // WRITE_MODE,
-        // WRITE_NDEF_MODE,
-        // ERASE_MODE,
-        // LOAD_MODE,
         SAVE_MODE,
     };
 
@@ -36,6 +32,7 @@ public:
     /////////////////////////////////////////////////////////////////////////////////////
     RFID125();
     RFID125(RFID125_State initial_state);
+    ~RFID125();
 
     /////////////////////////////////////////////////////////////////////////////////////
     // Arduino Life Cycle
@@ -51,6 +48,7 @@ private:
     String _printable_checksum;
     bool _tag_read = false;
     char _tag_data[RFID125_PACKET_SIZE];
+    byte _uid[RFID125_UID_SIZE];
 
     /////////////////////////////////////////////////////////////////////////////////////
     // Display functions
@@ -70,25 +68,18 @@ private:
     /////////////////////////////////////////////////////////////////////////////////////
     void read_card();
     bool read_card_data();
-    // void clone_card();
-    // void erase_card();
-    // void write_data();
-    // void write_ndef_data();
     void save_file();
     void clear_stream();
-    // void load_file();
 
     /////////////////////////////////////////////////////////////////////////////////////
     // File handlers
     /////////////////////////////////////////////////////////////////////////////////////
     bool write_file(String filename);
-    // bool load_from_file();
 
     /////////////////////////////////////////////////////////////////////////////////////
     // Converters
     /////////////////////////////////////////////////////////////////////////////////////
     void format_data();
-    // void parse_data();
 };
 
 #endif

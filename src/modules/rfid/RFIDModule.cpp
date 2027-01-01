@@ -1,5 +1,4 @@
 #include "RFIDModule.h"
-#include "../core/BenchmarkManager.h"
 #include "../core/advanced_logger.h"
 
 RFIDModule::RFIDModule(std::shared_ptr<SystemModel> model,
@@ -12,9 +11,6 @@ bool RFIDModule::init() {
 
   AdvancedLogger::log(LogModule::RFID, LogLevel::INFO,
                       "Initializing RFID module...");
-
-  // Inicialização específica do RFID
-  // Por enquanto, apenas marca como inicializado
 
   initialized_ = true;
   active_ = true;
@@ -38,41 +34,9 @@ void RFIDModule::deinit() {
                       "RFID module deinitialized");
 }
 
-void RFIDModule::process() {
-  if (!active_)
-    return;
+// The RFID tools run from their own menus, nothing to do in the background
+void RFIDModule::process() {}
 
-  // Processamento contínuo do módulo RFID
-  // Por enquanto, sem processamento específico no loop
-}
-
-bool RFIDModule::executeCommand(const String &command, JsonDocument &result) {
-  (void)command;
-  (void)result;
-  // Implementação básica - pode ser expandida depois
-  return false;
-}
-
-bool RFIDModule::readRFID() {
-  auto benchmark = BenchmarkManager::getInstance();
-  uint32_t start = 0;
-  if (benchmark) {
-    start = benchmark->startProfiling("RFID Reading");
-  }
-
-  // Implementação real de leitura RFID aqui
-  // Por enquanto, simular leitura
-  AdvancedLogger::log(LogModule::RFID, LogLevel::DEBUG,
-                      "Performing RFID read operation");
-
-  // Simular tempo de leitura
-  vTaskDelay(pdMS_TO_TICKS(10));
-
-  if (benchmark) {
-    benchmark->endProfiling(start, BenchmarkManager::MetricType::RFID_READ_TIME,
-                            "RFID Reading", true);
-  }
-
-  AdvancedLogger::log(LogModule::RFID, LogLevel::INFO, "RFID read completed");
-  return true;
+bool RFIDModule::executeCommand(const String &, JsonDocument &) {
+  return false; // no remote commands
 }

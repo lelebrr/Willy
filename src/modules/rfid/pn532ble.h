@@ -23,7 +23,6 @@ public:
         HF_MFU_LOAD_DUMP_MODE,
         HF_ISO15693_LOAD_DUMP_MODE,
         HF_14A_SCAN_MODE,
-        HF_14B_SCAN_MODE,
         HF_15_SCAN_MODE,
         HF_MF_READ_MODE,
         HF_MFU_READ_MODE,
@@ -38,8 +37,6 @@ public:
 private:
     PN532_BLE pn532_ble = PN532_BLE(true);
 
-    std::vector<uint8_t> buffer;
-    void onNotify(uint8_t *data, size_t length);
     void displayBanner();
     void showDeviceInfo();
     void hf14aScan();
@@ -59,11 +56,15 @@ private:
     void saveDumpMenu();
     void loadDumpMenu();
     void loadNdefEmulateMenu();
-    String emulationNdefData = "https://pn532killer.com";
-    AppMode currentMode;
+    String emulationNdefData;
+    AppMode currentMode = STANDBY_MODE;
     void setMode(AppMode mode);
-    uint8_t getMifareClassicSectorCount(uint8_t sak);
-    String saveHfDumpBinFile(std::vector<uint8_t> data, String uid, String prefix);
+    bool readBlock(uint8_t block, uint8_t *data);
+    bool sendRaw(const std::vector<uint8_t> &command, uint8_t *data = nullptr);
+    bool openSector(uint8_t block, bool useKeyA);
+    std::vector<uint8_t> readUltralight();
+    String saveHfDumpBinFile(const std::vector<uint8_t> &data, String uid, String prefix);
+    void loadDumpFile(std::vector<uint8_t> &dump, size_t unit, bool (*validSize)(size_t));
     void loadMifareClassicDumpFile();
     void loadMifareUltralightDumpFile();
     void loadIso15693DumpFile();

@@ -109,11 +109,11 @@ void loop() {
 
 ## 🛠️ Teste de Funcionamento
 
-1. No menu principal do Willy, vá em **NFC** → **Scan**.
+1. No menu principal do Willy, vá em **RFID** → **Ler e Gravar** → **Ler tag**.
 2. Aproxime um cartão ou tag NFC (13.56MHz) do módulo.
 3. Se o **UID do cartão** aparecer na tela, está funcionando!
 
-### Se mostrar "PN532 Not Found"
+### Se o módulo não for encontrado
 
 - [ ] Verifique os DIP switches: Chave 1 = **ON**, Chave 2 = **OFF**
 - [ ] Execute um scan I2C no Serial Monitor — deve mostrar endereço `0x24`
