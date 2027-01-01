@@ -65,7 +65,6 @@ struct AirTagInfo {
  * Como faz: NimBLE raw packet send em loop com payloads malformados.
  * Para que serve: Crash de fones, relógios, fechaduras (destrutivo).
  */
-void malformedATTFuzzer();
 
 /**
  * @brief Configurações do ATT Fuzzer
@@ -117,7 +116,6 @@ void gattPhishingServer(GATTPhishingType type);
  * Como faz: Flood directed em 3 canais simultâneos (37, 38, 39).
  * Para que serve: Blackout total de BLE na área.
  */
-void advertisingChannelJammer();
 
 /**
  * @brief Configurações do jammer
@@ -142,7 +140,6 @@ void advertisingChannelJammer(const AdvertisingJammerConfig& config);
  * Como faz: Update parameter requests maliciosos.
  * Para que serve: Drena AirPods, smartwatches em minutos.
  */
-void connectionParameterDrain();
 
 /**
  * @brief Configurações de abuso de parâmetros
@@ -167,7 +164,6 @@ void connectionParameterDrain(const ConnectionDrainConfig& config);
  * Como faz: Advertising em massa com random IDs no formato Apple.
  * Para que serve: Caos no ecossistema Apple.
  */
-void massAirTagSpoof();
 
 /**
  * @brief Configurações do AirTag spoof
@@ -192,7 +188,6 @@ void massAirTagSpoof(const AirTagSpoofConfig& config);
  * Como faz: Usa PHY LR (Long Range) do ESP32.
  * Para que serve: Ataques de longe em estacionamentos.
  */
-void longRangeExtendedAttack();
 
 /**
  * @brief Configurações de ataque long-range
@@ -217,7 +212,6 @@ void longRangeExtendedAttack(const LongRangeConfig& config);
  * Como faz: Relay em tempo real entre duas conexões.
  * Para que serve: Roubo de dispositivos pareados.
  */
-void pairingMITMSimulator();
 
 /**
  * @brief Callback para captura de chaves de pairing

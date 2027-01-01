@@ -53,7 +53,7 @@ void nrf_device_fingerprint() {
 
                 tft.fillRect(10, 80, tftWidth - 20, 20, willyConfig.bgColor);
                 tft.setCursor(10, 80);
-                tft.printf("Found packets: %d", devs_found);
+                tft.printf("Pacotes (inclui ruido): %d", devs_found);
                 tft.fillRect(10, 100, tftWidth - 20, 20, willyConfig.bgColor);
                 tft.setCursor(10, 100);
                 tft.printf("Last CH:%d Len:%d", current_channel, NRFradio.getPayloadSize());

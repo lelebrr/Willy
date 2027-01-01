@@ -794,8 +794,6 @@ void addMifareKeyMenu() {
 **  Function: setClock
 **  Handles Menu to set timezone to NTP
 **********************************************************************/
-const char *ntpServer = "pool.ntp.org";
-WiFiUDP *ntpUDP = nullptr;
 NTPClient *timeClient = nullptr;
 
 void setClock() {
@@ -808,11 +806,6 @@ void setClock() {
   _rtc.GetPcf85063Time();
 #endif
 #endif
-  if (!timeClient) {
-    ntpUDP = new WiFiUDP();
-    timeClient = new NTPClient(*ntpUDP, ntpServer, 0, 0);
-  }
-
   options = {
       {"Via NTP Definir Fuso",
        [&]() { willyConfig.setAutomaticTimeUpdateViaNTP(true); }},
@@ -821,7 +814,8 @@ void setClock() {
       {("Horario Verao " + String(willyConfig.dst ? "On" : "Off")).c_str(),
        [&]() {
          willyConfig.setDST(!willyConfig.dst);
-         updateClockTimezone();
+         if (!updateClockTimezone() && clock_set)
+           setClockTime(time(nullptr) + (willyConfig.dst ? 3600 : -3600));
          returnToMenu = true;
        }},
       {(willyConfig.clock24hr ? "Formato 24H" : "Formato 12H"), [&]() {
@@ -925,7 +919,8 @@ void setClock() {
 
     loopOptions(options, idx);
 
-    updateClockTimezone();
+    if (!updateClockTimezone())
+      displayError("Sem resposta do servidor NTP", true);
 
   } else {
     int hr, mn, am;
@@ -972,12 +967,23 @@ void setClock() {
     struct timeval tv = {.tv_sec = epoch};
     settimeofday(&tv, nullptr);
 #else
-    rtc.setTime(0, mn, hr + am, 20, 06,
-                CURRENT_YEAR); // send me a gift, @Pirata!
+    // The menu only asks for the hour: the date comes from the clock or the user
     struct tm t = rtc.getTimeStruct();
-    time_t epoch = mktime(&t);
-    struct timeval tv = {.tv_sec = epoch};
-    settimeofday(&tv, nullptr);
+    if (!clock_set) {
+      String d = num_keyboard("", 8, "Data (DDMMAAAA):");
+      t.tm_mday = d.substring(0, 2).toInt();
+      t.tm_mon = d.substring(2, 4).toInt() - 1;
+      t.tm_year = d.substring(4).toInt() - 1900;
+      if (d.length() != 8 || t.tm_mday < 1 || t.tm_mday > 31 || t.tm_mon < 0 ||
+          t.tm_mon > 11 || t.tm_year < 120 || t.tm_year > 199) {
+        displayError("Data invalida", true);
+        return;
+      }
+    }
+    t.tm_hour = hr + am;
+    t.tm_min = mn;
+    t.tm_sec = 0;
+    setClockTime(mktime(&t));
 #endif
     clock_set = true;
   }
@@ -1007,7 +1013,10 @@ void runClockLoop(bool showMenuHint) {
 #if defined(HAS_RTC)
       updateTimeStr(_rtc.getTimeStruct());
 #else
-      updateTimeStr(rtc.getTimeStruct());
+      if (clock_set)
+        updateTimeStr(rtc.getTimeStruct());
+      else
+        strcpy(timeStr, "--:--:--");
 #endif
       Serial.print("Current time: ");
       Serial.println(timeStr);

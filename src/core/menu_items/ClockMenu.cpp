@@ -29,8 +29,8 @@ void ClockMenu::showSubMenu() {
                 if (!wifiConnectMenu()) return;
             }
             displayInfo("Sincronizando...");
-            updateClockTimezone();
-            displayInfo("OK!", true);
+            if (updateClockTimezone()) displaySuccess("Hora sincronizada", true);
+            else displayError("Sem resposta do servidor NTP", true);
         }},
         {"Voltar ao Relogio", [=]() {}                        },
         {"Sair",            [=]() { returnToMenu = true; }  }

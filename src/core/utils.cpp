@@ -1,6 +1,8 @@
 #include "utils.h"
 #include "core/wifi/wifi_common.h" //to return MAC addr
 #include "scrollableTextArea.h"
+#include <WiFiUdp.h>
+#include <Wire.h>
 #include <globals.h>
 
 /*********************************************************************
@@ -37,10 +39,89 @@ int getBattery() {
     return 0;
 }
 
-void updateClockTimezone() {
-    if (!timeClient) return;
+#if !defined(HAS_RTC) && GROVE_SDA >= 0
+// DS3231 (I2C 0x68) keeps the local time while the board is off
+#define DS3231_ADDR 0x68
+static uint8_t bcd(uint8_t v) { return ((v / 10) << 4) | (v % 10); }
+static uint8_t unbcd(uint8_t v) { return (v >> 4) * 10 + (v & 0x0F); }
+
+static bool ds3231Read(uint8_t reg, uint8_t *buf, uint8_t len) {
+    Wire.beginTransmission(DS3231_ADDR);
+    Wire.write(reg);
+    if (Wire.endTransmission() != 0) return false;
+    if (Wire.requestFrom(DS3231_ADDR, (int)len) != len) return false;
+    for (uint8_t i = 0; i < len; i++) buf[i] = Wire.read();
+    return true;
+}
+
+static bool loadHardwareClock(time_t &epoch) {
+    Wire.begin(GROVE_SDA, GROVE_SCL);
+    uint8_t status, r[7];
+    if (!ds3231Read(0x0F, &status, 1) || (status & 0x80)) return false; // oscillator stopped: time lost
+    if (!ds3231Read(0x00, r, 7) || (r[2] & 0x40)) return false;         // 12h mode is never written here
+    struct tm t = {};
+    t.tm_sec = unbcd(r[0] & 0x7F);
+    t.tm_min = unbcd(r[1] & 0x7F);
+    t.tm_hour = unbcd(r[2] & 0x3F);
+    t.tm_mday = unbcd(r[4] & 0x3F);
+    t.tm_mon = unbcd(r[5] & 0x1F) - 1;
+    t.tm_year = unbcd(r[6]) + 100;
+    if (t.tm_sec > 59 || t.tm_min > 59 || t.tm_hour > 23 || t.tm_mday < 1 || t.tm_mday > 31 || t.tm_mon < 0 ||
+        t.tm_mon > 11)
+        return false;
+    epoch = mktime(&t);
+    return true;
+}
+
+static void saveHardwareClock(time_t epoch) {
+    Wire.begin(GROVE_SDA, GROVE_SCL);
+    struct tm t;
+    localtime_r(&epoch, &t);
+    uint8_t status;
+    if (!ds3231Read(0x0F, &status, 1)) return; // no DS3231 on the bus
+    Wire.beginTransmission(DS3231_ADDR);
+    Wire.write(0x00);
+    Wire.write(bcd(t.tm_sec));
+    Wire.write(bcd(t.tm_min));
+    Wire.write(bcd(t.tm_hour));
+    Wire.write(t.tm_wday + 1);
+    Wire.write(bcd(t.tm_mday));
+    Wire.write(bcd(t.tm_mon + 1));
+    Wire.write(bcd(t.tm_year % 100));
+    if (Wire.endTransmission() != 0) return;
+    Wire.beginTransmission(DS3231_ADDR); // clear "time lost"
+    Wire.write(0x0F);
+    Wire.write(status & 0x7F);
+    Wire.endTransmission();
+}
+#else
+static bool loadHardwareClock(time_t &) { return false; }
+static void saveHardwareClock(time_t) {}
+#endif
+
+static void applyClock(time_t epoch) {
+    struct timeval tv = {.tv_sec = epoch};
+    settimeofday(&tv, nullptr);
+    clock_set = true;
+}
+
+void setClockTime(time_t epoch) {
+    applyClock(epoch);
+    saveHardwareClock(epoch);
+}
+
+bool loadClockFromHardware() {
+    time_t epoch;
+    if (!loadHardwareClock(epoch)) return false;
+    applyClock(epoch);
+    return true;
+}
+
+bool updateClockTimezone() {
+    if (!wifiConnected) return false;
+    if (!timeClient) timeClient = new NTPClient(*new WiFiUDP(), "pool.ntp.org", 0, 0);
     timeClient->begin();
-    timeClient->update();
+    if (!timeClient->forceUpdate() && !timeClient->forceUpdate()) return false;
 
     timeClient->setTimeOffset(willyConfig.tmz * 3600);
 
@@ -54,14 +135,13 @@ void updateClockTimezone() {
     TimeStruct.Seconds = timeinfo->tm_sec;
     _rtc.SetTime(&TimeStruct);
     updateTimeStr(_rtc.getTimeStruct());
-#else
-    rtc.setTime(localTime);
-    updateTimeStr(rtc.getTimeStruct());
-    clock_set = true;
-#endif
-    // Update Internal clock to system time
     struct timeval tv = {.tv_sec = localTime};
     settimeofday(&tv, nullptr);
+#else
+    setClockTime(localTime);
+    updateTimeStr(rtc.getTimeStruct());
+#endif
+    return true;
 }
 
 void updateTimeStr(struct tm timeInfo) {

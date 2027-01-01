@@ -208,7 +208,6 @@ private:
   // Métodos auxiliares
   void runAutomatedBenchmarks();
   void logResult(const BenchmarkResult &result);
-  float measureCPUUsage();
   size_t measureMemoryUsage();
   uint32_t measureLatency(std::function<void()> operation);
   void saveResultsToSD();

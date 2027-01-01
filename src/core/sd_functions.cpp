@@ -377,43 +377,40 @@ bool setupSdCard() {
         willyConfigPins.SDCARD_bus.mosi != GPIO_NUM_NC) {
 #if TFT_MOSI > 0
       Serial.println("[SD] Touch device: SD shares TFT SPI bus");
-      Serial.println("[SD] Tentando montar com SPI dedicado (mesmos pinos)...");
-      Serial.println(
-          "[SD] DIAGNÓSTICO: SPI compartilhado pode causar conflitos");
-      delay(100); // Delay to allow SPI bus to stabilize
-      // Use dedicated SPI instance for better control
-      sdcardSPI.begin((int8_t)willyConfigPins.SDCARD_bus.sck,
-                      (int8_t)willyConfigPins.SDCARD_bus.miso,
-                      (int8_t)willyConfigPins.SDCARD_bus.mosi,
-                      (int8_t)willyConfigPins.SDCARD_bus.cs);
+      // Same object as the display: a second begin() on these pins stops the bus
+      SPIClass &tftSPI = tft.getSPIinstance();
+      tftSPI.begin((int8_t)willyConfigPins.SDCARD_bus.sck,
+                   (int8_t)willyConfigPins.SDCARD_bus.miso,
+                   (int8_t)willyConfigPins.SDCARD_bus.mosi,
+                   -1); // no effect if the display already started it
       delay(10);
       SPI.endTransaction(); // Ensure SPI is free
-      if (!SD.begin(willyConfigPins.SDCARD_bus.cs, sdcardSPI)) {
-        Serial.println("[SD] SD.begin (sdcardSPI) falhou, tentando 4MHz...");
+      if (!SD.begin(willyConfigPins.SDCARD_bus.cs, tftSPI)) {
+        Serial.println("[SD] SD.begin (TFT SPI) falhou, tentando 4MHz...");
         delay(100);
         SPI.endTransaction();
-        if (!SD.begin(willyConfigPins.SDCARD_bus.cs, sdcardSPI, 4000000)) {
+        if (!SD.begin(willyConfigPins.SDCARD_bus.cs, tftSPI, 4000000)) {
           Serial.println(
-              "[SD] SD.begin (sdcardSPI 4MHz) falhou, tentando 1MHz...");
+              "[SD] SD.begin (TFT SPI 4MHz) falhou, tentando 1MHz...");
           delay(100);
           SPI.endTransaction();
-          if (!SD.begin(willyConfigPins.SDCARD_bus.cs, sdcardSPI, 1000000)) {
+          if (!SD.begin(willyConfigPins.SDCARD_bus.cs, tftSPI, 1000000)) {
             Serial.println("[SD] SD.begin (TFT SPI 1MHz) falhou");
             Serial.println("[SD] DIAGNÓSTICO: Possível cartão não inserido ou "
                            "wiring ruim");
             SPI.endTransaction();
             result = false;
           } else {
-            Serial.println("[SD] SD montado com sucesso a 1MHz via sdcardSPI");
+            Serial.println("[SD] SD montado com sucesso a 1MHz via TFT SPI");
             result = true;
           }
         } else {
-          Serial.println("[SD] SD montado com sucesso a 4MHz via sdcardSPI");
+          Serial.println("[SD] SD montado com sucesso a 4MHz via TFT SPI");
           result = true;
         }
       } else {
         Serial.println(
-            "[SD] SD montado com sucesso via sdcardSPI (freq padrão)");
+            "[SD] SD montado com sucesso via TFT SPI (freq padrão)");
         result = true;
       }
 #else
@@ -450,18 +447,9 @@ bool setupSdCard() {
   // SDCard in the same Bus as TFT, in this case we call the SPI TFT Instance
   else if (willyConfigPins.SDCARD_bus.mosi == (gpio_num_t)TFT_MOSI &&
            willyConfigPins.SDCARD_bus.mosi != GPIO_NUM_NC) {
-    Serial.println("[SD] SDCard no mesmo barramento que TFT, tentando SPI "
-                   "dedicado primeiro");
+    Serial.println("[SD] SDCard no mesmo barramento que TFT");
 #if TFT_MOSI > 0 // condition for Headless and 8bit displays (no SPI bus)
-    // CORREÇÃO TEMPORÁRIA: Tentar SPI dedicado para evitar anomalia de MISO
-    Serial.println("[SD] Tentando SPI dedicado para SD...");
-    sdcardSPI.begin((int8_t)willyConfigPins.SDCARD_bus.sck,
-                    (int8_t)willyConfigPins.SDCARD_bus.miso,
-                    (int8_t)willyConfigPins.SDCARD_bus.mosi,
-                    (int8_t)willyConfigPins.SDCARD_bus.cs);
-    delay(10);
-    if (!SD.begin((int8_t)willyConfigPins.SDCARD_bus.cs, sdcardSPI)) {
-      Serial.println("[SD] SPI dedicado falhou, tentando TFT SPI...");
+    {
       if (!SD.begin(willyConfigPins.SDCARD_bus.cs, tft.getSPIinstance())) {
         Serial.println("[SD] SD.begin (TFT SPI) falhou, tentando 4MHz...");
         Serial.println(
@@ -492,9 +480,6 @@ bool setupSdCard() {
         Serial.println("[SD] SD montado com sucesso via TFT SPI");
         result = true;
       }
-    } else {
-      Serial.println("[SD] SD montado com sucesso via SPI dedicado!");
-      result = true;
     }
 #else
     Serial.println("[SD] ERRO: TFT_MOSI não definido, impossível montar");
@@ -1347,7 +1332,9 @@ String loopSD(fs::FS &fs, bool filePicker, String allowed_ext,
       if (check(SelPress)) {
         if (fileList[index].folder == true &&
             fileList[index].operation == false) {
+          bool openFolder = false;
           options = {
+              Option{"Abrir Pasta", [&]() { openFolder = true; }},
               Option{"Nova Pasta", [&]() { createFolder(fs, Folder); }},
               Option{"Renomear",
                      [&]() {
@@ -1363,6 +1350,8 @@ String loopSD(fs::FS &fs, bool filePicker, String allowed_ext,
               Option{"Menu Principal", [&]() { exit = true; }},
           };
           loopOptions(options);
+          if (openFolder)
+            goto Files;
           tft.drawRoundRect(5, 5, tftWidth - 10, tftHeight - 10, 5,
                             willyConfig.priColor);
           reload = true;

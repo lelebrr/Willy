@@ -327,15 +327,8 @@ void selectRadioVariant(JsonDocument &doc) {
   if (stored.equalsIgnoreCase("SX1262")) {
     loraRadioVariant = LoRaRadioVariant::SX1262;
   }
-  std::vector<Option> radioOptions = {{"SX1276",
-                                       []() {
-                                         displayWarning("Em Desenvolvimento");
-                                         delay(1000);
-                                       }},
-                                      {"SX1262", []() {
-                                         displayWarning("Em Desenvolvimento");
-                                         delay(1000);
-                                       }}};
+  // loopOptions() returns the chosen index; the entries have nothing else to do
+  std::vector<Option> radioOptions = {{"SX1276", []() {}}, {"SX1262", []() {}}};
   int selected =
       loopOptions(radioOptions, MENU_TYPE_SUBMENU, "LoRa Radio",
                   (loraRadioVariant == LoRaRadioVariant::SX1262) ? 1 : 0);

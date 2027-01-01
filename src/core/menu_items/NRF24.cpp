@@ -71,6 +71,7 @@ void NRF24Menu::configMenu() {
     };
 
     loopOptions(options, MENU_TYPE_SUBMENU, "Config RF", idx);
+#if defined(ARDUINO_M5STICK_C_PLUS) || defined(ARDUINO_M5STICK_C_PLUS2)
     if (opt == 1) {
         willyConfigPins.setNrf24Pins(
             {(gpio_num_t)NRF24_SCK_PIN,
@@ -106,6 +107,21 @@ void NRF24Menu::configMenu() {
              GPIO_NUM_33,
              GPIO_NUM_32,
              GPIO_NUM_NC}
+        );
+    }
+#endif
+#else
+    // Each radio keeps its own CS and control pins; only the SPI bus changes
+    if (opt) {
+        bool sd = opt == 2;
+        gpio_num_t sck = (gpio_num_t)(sd ? SDCARD_SCK : NRF24_SCK_PIN);
+        gpio_num_t miso = (gpio_num_t)(sd ? SDCARD_MISO : NRF24_MISO_PIN);
+        gpio_num_t mosi = (gpio_num_t)(sd ? SDCARD_MOSI : NRF24_MOSI_PIN);
+        willyConfigPins.setNrf24Pins(
+            {sck, miso, mosi, (gpio_num_t)NRF24_SS_PIN, (gpio_num_t)NRF24_CE_PIN, GPIO_NUM_NC}
+        );
+        willyConfigPins.setCC1101Pins(
+            {sck, miso, mosi, (gpio_num_t)CC1101_SS_PIN, (gpio_num_t)CC1101_GDO0_PIN, GPIO_NUM_NC}
         );
     }
 #endif

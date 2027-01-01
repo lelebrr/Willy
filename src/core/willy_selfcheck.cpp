@@ -79,11 +79,17 @@ bool probeGPS() {
   return seen;
 }
 
+// ILI9341 answers 0x9341 to "Read ID4" (0xD3). Write-only wiring reads garbage,
+// so a mismatch means "could not verify", not a defect.
+bool tftAnswers() {
+  return tft.readcommand8(0xD3, 2) == 0x93 && tft.readcommand8(0xD3, 3) == 0x41;
+}
+
 uint16_t colorFor(St s) {
   switch (s) {
   case OKk: return TFT_GREEN;
   case FAILk: return TFT_RED;
-  case SKIPk: return TFT_DARKGREY;
+  case SKIPk: return TFT_YELLOW;
   default: return TFT_DARKGREY;
   }
 }
@@ -91,7 +97,7 @@ const char *markFor(St s) {
   switch (s) {
   case OKk: return "[OK]";
   case FAILk: return "[--]";
-  case SKIPk: return "[..]";
+  case SKIPk: return "[??]";
   default: return "[  ]";
   }
 }
@@ -100,10 +106,13 @@ const char *markFor(St s) {
 
 void willyRunSelfCheck() {
   const int N = 11;
+  char sdName[16] = "Cartao SD";
+  if (sdcardMounted)
+    snprintf(sdName, sizeof(sdName), "SD %.1f GB", SD.cardSize() / 1e9);
   Item items[N] = {
       {"TFT ILI9341", PENDINGk},  {"Touch XPT2046", PENDINGk},
       {"PSRAM", PENDINGk},        {"LittleFS", PENDINGk},
-      {"SD 128GB", PENDINGk},     {"PN532 (I2C)", PENDINGk},
+      {sdName, PENDINGk},     {"PN532 (I2C)", PENDINGk},
       {"DS3231 RTC", PENDINGk},   {"CC1101 433", PENDINGk},
       {"nRF24 #1", PENDINGk},     {"nRF24 #2", PENDINGk},
       {"GPS NEO-6M", PENDINGk},
@@ -117,6 +126,7 @@ void willyRunSelfCheck() {
   tft.setTextSize(2);
   tft.drawString("SELF-CHECK", 10, 8);
   tft.setTextSize(1);
+  tft.drawString("[??] = nao verificado", 10, 28);
 
   auto draw = [&](int done) {
     const int y0 = 42, rh = 15, colW = W / 2;
@@ -141,17 +151,11 @@ void willyRunSelfCheck() {
   for (int i = 0; i < N; i++) {
     St r = FAILk;
     switch (i) {
-    case 0: r = OKk; break; // TFT: we are drawing on it
-    case 1:
-#ifdef HAS_TOUCH
-      r = OKk;
-#else
-      r = SKIPk;
-#endif
-      break;
+    case 0: r = tftAnswers() ? OKk : SKIPk; break;
+    case 1: r = SKIPk; break; // XPT2046 has no ID: silent unless touched
     case 2: r = psramFound() ? OKk : FAILk; break;
     case 3: r = (LittleFS.totalBytes() > 0) ? OKk : FAILk; break;
-    case 4: r = sdCardPresent() ? OKk : FAILk; break;
+    case 4: r = sdcardMounted ? OKk : FAILk; break;
     case 5: r = i2cAt(0x24) ? OKk : FAILk; break; // PN532
     case 6: r = i2cAt(0x68) ? OKk : FAILk; break; // DS3231
     case 7: r = probeCC1101() ? OKk : FAILk; break;

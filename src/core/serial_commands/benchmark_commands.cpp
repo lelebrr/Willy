@@ -227,16 +227,23 @@ uint32_t benchmarkConfigCallback(cmd *c) {
   if (param == "auto_run") {
     auto config = benchmarkManager->getConfig();
     config.auto_run = value == "1" || value == "true";
+    benchmarkManager->setConfig(config);
     Serial.printf("Auto run set to: %s\n",
                   benchmarkManager->getConfig().auto_run ? "true" : "false");
   } else if (param == "interval") {
     uint32_t interval = value.toInt();
     auto config = benchmarkManager->getConfig();
+    if (interval < 1000) {
+      Serial.println("ERROR: interval must be at least 1000 ms");
+      return 0;
+    }
     config.interval_ms = interval;
+    benchmarkManager->setConfig(config);
     Serial.printf("Interval set to: %lu ms\n", interval);
   } else if (param == "log_sd") {
     auto config = benchmarkManager->getConfig();
     config.log_to_sd = value == "1" || value == "true";
+    benchmarkManager->setConfig(config);
     Serial.printf("Log to SD set to: %s\n",
                   benchmarkManager->getConfig().log_to_sd ? "true" : "false");
   } else {
@@ -259,6 +266,7 @@ uint32_t benchmarkStartAutoCallback(cmd *c) {
 
   auto config = benchmarkManager->getConfig();
   config.auto_run = true;
+  benchmarkManager->setConfig(config);
   Serial.println("Auto benchmark started");
   return 1;
 }
@@ -277,6 +285,7 @@ uint32_t benchmarkStopAutoCallback(cmd *c) {
 
   auto config = benchmarkManager->getConfig();
   config.auto_run = false;
+  benchmarkManager->setConfig(config);
   Serial.println("Auto benchmark stopped");
   return 1;
 }

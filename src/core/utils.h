@@ -5,7 +5,9 @@
 void backToMenu();
 void addOptionToMainMenu();
 int getBattery() __attribute__((weak));
-void updateClockTimezone();
+bool updateClockTimezone();          // NTP; false = no answer, clock untouched
+void setClockTime(time_t epoch);      // local time; also written to the DS3231
+bool loadClockFromHardware();         // DS3231 -> system clock
 void updateTimeStr(struct tm timeInfo);
 void showDeviceInfo();
 String formatTimeDecimal(uint32_t totalMillis);

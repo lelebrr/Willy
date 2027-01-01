@@ -115,7 +115,7 @@ void nrf_mousejack_injector() {
                 payload_idx = (payload_idx + 1) % 5;
                 tft.fillRect(10, 90, tftWidth - 20, 20, willyConfig.bgColor);
                 tft.setCursor(10, 90);
-                tft.printf("Injected! Total: %d", injected_count);
+                tft.printf("Enviados s/ confirmacao: %d", injected_count);
             }
 
             current_channel += 2;

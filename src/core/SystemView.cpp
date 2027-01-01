@@ -3,7 +3,6 @@
 #include "advanced_logger.h"
 #include "animation_engine.h"
 #include "display.h" // Para acessar tft e funções de display
-#include "futuristic_icons.h"
 
 SystemView &SystemView::getInstance() {
   static SystemView instance;
@@ -203,19 +202,10 @@ void SystemView::applyInitialSettings() {
   // Aplicar brilho inicial
   setBrightness(config.bright);
 
-  // Aplicar cor de fundo
-  if (isDisplayAvailable()) {
-    clearScreen(config.bgColor);
-  }
-
   AdvancedLogger::getInstance().debug(
       LogModule::SYSTEM,
       "Configurações iniciais aplicadas - Brilho: %d%%, BG: 0x%04X",
       config.bright, config.bgColor);
-
-  // Inicializar otimizações de performance
-  initDoubleBuffering();
-  initSpriteCache();
 }
 
 // ==================== INTEGRAÇÃO COM ANIMATION ENGINE ====================
@@ -269,116 +259,4 @@ void SystemView::addGlowEffect(int16_t x, int16_t y, uint16_t width,
   AdvancedLogger::getInstance().debug(
       LogModule::SYSTEM, "Glow adicionado em (%d,%d) %dx%d cor 0x%04X", x, y,
       width, height, color);
-}
-
-// ==================== OTIMIZAÇÕES DE PERFORMANCE ====================
-
-void SystemView::initDoubleBuffering() {
-  if (!initialized_ || !isDisplayAvailable()) {
-    return;
-  }
-
-  // Criar back buffer para double buffering
-  if (backBuffer_ == nullptr) {
-    backBuffer_ = new TFT_eSprite(&tft);
-    if (backBuffer_->createSprite(tftWidth, tftHeight)) {
-      backBuffer_->setColorDepth(16);
-      backBuffer_->fillSprite(willyConfig.bgColor);
-      AdvancedLogger::getInstance().info(LogModule::SYSTEM,
-                                         "Double buffering inicializado");
-    } else {
-      delete backBuffer_;
-      backBuffer_ = nullptr;
-      AdvancedLogger::getInstance().warning(LogModule::SYSTEM,
-                                            "Falha ao criar back buffer");
-    }
-  }
-}
-
-void SystemView::initSpriteCache() {
-  if (!initialized_ || !isDisplayAvailable()) {
-    return;
-  }
-
-  // Inicializar cache de ícones
-  memset(iconCache_, 0, sizeof(iconCache_));
-
-  // Carregar ícones comuns no cache
-  loadIconToCache(0, wifi_icon_32x32, 32, 32);      // WiFi
-  loadIconToCache(1, rfid_icon_32x32, 32, 32);      // RFID
-  loadIconToCache(2, rf_icon_32x32, 32, 32);        // RF
-  loadIconToCache(3, bluetooth_icon_32x32, 32, 32); // Bluetooth
-  loadIconToCache(4, gps_icon_32x32, 32, 32);       // GPS
-  loadIconToCache(5, ir_icon_32x32, 32, 32);        // IR
-  loadIconToCache(6, ethernet_icon_32x32, 32, 32);  // Ethernet
-  loadIconToCache(7, lora_icon_32x32, 32, 32);      // LoRa
-
-  AdvancedLogger::getInstance().info(LogModule::SYSTEM,
-                                     "Cache de sprites inicializado");
-}
-
-void SystemView::loadIconToCache(uint8_t index, const uint16_t *bitmap,
-                                 uint16_t width, uint16_t height) {
-  if (index >= 16 || !bitmap)
-    return;
-
-  iconCache_[index].bitmap = bitmap;
-  iconCache_[index].width = width;
-  iconCache_[index].height = height;
-
-  // Criar sprite para o ícone
-  if (iconCache_[index].sprite == nullptr) {
-    iconCache_[index].sprite = new TFT_eSprite(&tft);
-    if (iconCache_[index].sprite->createSprite(width, height)) {
-      iconCache_[index].sprite->setColorDepth(16);
-      iconCache_[index].sprite->pushImage(0, 0, width, height, bitmap);
-      iconCache_[index].loaded = true;
-    }
-  }
-}
-
-// Método otimizado para renderizar ícone do cache
-void SystemView::renderCachedIcon(uint8_t index, int16_t x, int16_t y) {
-  if (index >= 16 || !iconCache_[index].loaded || !iconCache_[index].sprite) {
-    return;
-  }
-
-  // Usar DMA se disponível para transferência rápida
-  if (doubleBufferingEnabled_ && backBuffer_) {
-    iconCache_[index].sprite->pushToSprite(backBuffer_, x, y);
-  } else {
-    iconCache_[index].sprite->pushSprite(x, y);
-  }
-}
-
-// Método para swap buffers (double buffering)
-void SystemView::swapBuffers() {
-  if (!doubleBufferingEnabled_ || !backBuffer_) {
-    return;
-  }
-
-  // Transferir back buffer para tela com DMA
-  backBuffer_->pushSprite(0, 0);
-}
-
-// Método otimizado de updateDisplay com double buffering
-void SystemView::updateDisplayOptimized() {
-  if (!initialized_ || !screenOn_) {
-    return;
-  }
-
-  // Renderizar no back buffer se double buffering ativo
-  if (doubleBufferingEnabled_ && backBuffer_) {
-    // Limpar back buffer
-    backBuffer_->fillSprite(willyConfig.bgColor);
-
-    // Renderizar elementos no back buffer
-    // (Aqui seria chamado o código de renderização dos menus/itens)
-
-    // Swap buffers
-    swapBuffers();
-  } else {
-    // Fallback para renderização direta
-    updateDisplay();
-  }
 }

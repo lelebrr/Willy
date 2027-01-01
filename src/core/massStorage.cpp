@@ -86,12 +86,7 @@ void MassStorage::displayMessage(String message) {
 }
 
 int32_t usbWriteCallback(uint32_t lba, uint32_t offset, uint8_t *buffer, uint32_t bufsize) {
-    // Verify freespace
-    uint64_t freeSpace = SD.totalBytes() - SD.usedBytes();
-    if (bufsize > freeSpace) {
-        return -1; // no space available
-    }
-
+    // No free space check: the host overwrites blocks, and deleting is a write too
     // Verify sector size
     const uint32_t secSize = SD.sectorSize();
     if (secSize == 0) return -1; // disk error

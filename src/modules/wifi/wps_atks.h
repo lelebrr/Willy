@@ -87,12 +87,10 @@ struct WPSAttackConfig {
 /**
  * @brief WPS PIN Brute Force (Native) - Testa PINs WPS com a pilha ESP-IDF
  */
-void wpsPinBruteForceNative();
 
 /**
  * @brief WPS PIN Brute Force (Raw) - Testa PINs WPS com injecao de pacotes
  */
-void wpsPinBruteForceRaw();
 
 //================================================================================
 // 2. WPS PIXIE DUST
@@ -100,12 +98,10 @@ void wpsPinBruteForceRaw();
 /**
  * @brief WPS Pixie Dust (Native) - Captura M1-M3 real com a pilha ESP-IDF
  */
-void wpsPixieDustNative();
 
 /**
  * @brief WPS Pixie Dust (Raw) - Captura M1-M3 provocando com injecao de pacotes
  */
-void wpsPixieDustRaw();
 
 //================================================================================
 // 3. WPS NULL PIN ATTACK
@@ -117,7 +113,6 @@ void wpsPixieDustRaw();
  * Como faz: Tenta variações de PIN nulo (vazio, zeros, espaços).
  * Para que serve: Teste de bypass em firmwares com validação fraca.
  */
-void wpsNullPinAttack();
 
 //================================================================================
 // 4. WPS PBC (Push Button) FLOOD
@@ -185,7 +180,6 @@ void wpsNACKFlood();
 /**
  * @brief WPS Auto All - Executa todos os ataques no alvo em sequência
  */
-void wpsAutoAll();
 
 //================================================================================
 // MENU E FUNÇÕES AUXILIARES

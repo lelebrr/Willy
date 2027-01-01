@@ -114,7 +114,7 @@ void GpsMenu::protocolMenu() {
 
     options = {
         {"NMEA (Texto)",       [=]() { gpsConfig.protocolMode = GPS_PROTOCOL_NMEA; }, gpsConfig.protocolMode == GPS_PROTOCOL_NMEA},
-        {"UBX (Binario)",      [=]() { gpsConfig.protocolMode = GPS_PROTOCOL_UBX; }, gpsConfig.protocolMode == GPS_PROTOCOL_UBX},
+        fakeOption("UBX (Binario)"), // the tracker and wardriving read NMEA
         {"NMEA + UBX",         [=]() { gpsConfig.protocolMode = GPS_PROTOCOL_BOTH; }, gpsConfig.protocolMode == GPS_PROTOCOL_BOTH},
     };
 

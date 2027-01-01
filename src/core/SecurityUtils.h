@@ -59,17 +59,6 @@ public:
   static void logSecurityEvent(const String &event, const String &details);
 };
 
-// Classe para verificação de integridade
-class IntegrityChecker {
-public:
-  // Calcula hash SHA256 de arquivo
-  static String calculateFileHash(const String &path);
-
-  // Verifica integridade de arquivo
-  static bool verifyFileIntegrity(const String &path,
-                                  const String &expectedHash);
-};
-
 // Classe para proteção contra buffer overflow
 class BufferProtector {
 public:

@@ -192,52 +192,6 @@ void SecurityLogger::logSecurityEvent(const String &event,
   Serial.printf("[SECURITY_EVENT] %s: %s\n", event.c_str(), details.c_str());
 }
 
-// Implementações da classe IntegrityChecker
-
-String IntegrityChecker::calculateFileHash(const String &path) {
-  // Implementação simplificada - retorna hash baseado no nome do arquivo
-  // Isso evita problemas com APIs SD/LittleFS que não estão funcionando
-  // Em uma implementação real, isso seria substituído pela versão completa
-
-  SecurityLogger::log(SecurityLogger::WARNING, "Integrity",
-                      "Usando modo simplificado de hash para: " + path);
-
-  // Hash simples baseado no nome do arquivo
-  const char *str = path.c_str();
-  uint32_t hash = 5381;
-  int c;
-
-  while ((c = *str++)) {
-    hash = ((hash << 5) + hash) + c; // hash * 33 + c
-  }
-
-  char hashStr[9];
-  sprintf(hashStr, "%08lx", hash);
-  return String(hashStr);
-}
-
-bool IntegrityChecker::verifyFileIntegrity(const String &path,
-                                           const String &expectedHash) {
-  String actualHash = calculateFileHash(path);
-  if (actualHash.isEmpty()) {
-    SecurityLogger::log(SecurityLogger::ERROR, "Integrity",
-                        "Falha ao calcular hash do arquivo: " + path);
-    return false;
-  }
-
-  if (actualHash != expectedHash) {
-    SecurityLogger::log(
-        SecurityLogger::CRITICAL, "Integrity",
-        "Falha na verificação de integridade do arquivo: " + path +
-            " (esperado: " + expectedHash + ", atual: " + actualHash + ")");
-    return false;
-  }
-
-  SecurityLogger::log(SecurityLogger::INFO, "Integrity",
-                      "Integridade verificada com sucesso: " + path);
-  return true;
-}
-
 // Implementações da classe BufferProtector
 
 bool BufferProtector::safeStringCopy(char *dest, size_t destSize,

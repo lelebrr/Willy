@@ -53,6 +53,12 @@ bool GPSConfig::applyStandardConfig(HardwareSerial &serial) {
 bool GPSConfig::applyAdvancedConfig(HardwareSerial &serial) {
   bool success = true;
 
+  // UBX output must be on, or the module's ACKs never arrive
+  if (!setProtocolMode(serial, GPS_PROTOCOL_BOTH)) {
+    displayWarning("GPS nao respondeu (UBX)", true);
+    return false;
+  }
+
   // Step 1: Set update rate
   if (!setUpdateRate(serial, updateRate)) {
     displayWarning("Falha ao definir taxa de atualizacao", true);
@@ -68,31 +74,16 @@ bool GPSConfig::applyAdvancedConfig(HardwareSerial &serial) {
   vTaskDelay(200 / portTICK_PERIOD_MS);
 
   // Step 3: Set power mode
-  if (powerMode == GPS_POWER_SAVE) {
-    if (!setPowerSaveMode(serial, true)) {
-      displayWarning("Falha ao definir Power Save", true);
-      success = false;
-    }
-  } else if (powerMode == GPS_POWER_ECO) {
-    // Eco mode via UBX-CFG-PM2
-    uint8_t payload[] = {
-        0x01, 0x06,             // version, mode
-        0x00, 0x10,             // reserved, update period
-        0x00, 0x10,             // search period
-        0x00, 0x00,             // grid offset
-        0x40, 0x42, 0x0F, 0x00, // on-time, min acquisition
-        0x00, 0x00, 0x00, 0x00  // reserved
-    };
-    sendUBXCommand(serial, 0x06, 0x3B, payload, sizeof(payload));
+  if (!setPowerMode(serial, powerMode)) {
+    displayWarning("Falha ao definir modo de energia", true);
+    success = false;
   }
   vTaskDelay(200 / portTICK_PERIOD_MS);
 
   // Step 4: Set satellite filter
-  if (minSatelliteSignal > 0) {
-    if (!setSatelliteFilter(serial, minSatelliteSignal)) {
-      displayWarning("Falha ao definir filtro satelite", true);
-      success = false;
-    }
+  if (!setSatelliteFilter(serial, minSatelliteSignal)) {
+    displayWarning("Falha ao definir filtro satelite", true);
+    success = false;
   }
   vTaskDelay(200 / portTICK_PERIOD_MS);
 
@@ -105,6 +96,10 @@ bool GPSConfig::applyAdvancedConfig(HardwareSerial &serial) {
     // Need to reinitialize serial at new baudrate (caller responsibility)
   }
   vTaskDelay(200 / portTICK_PERIOD_MS);
+
+  // Last: this turns the ACKs off, so there is no answer to wait for
+  if (protocolMode == GPS_PROTOCOL_NMEA)
+    setProtocolMode(serial, GPS_PROTOCOL_NMEA);
 
   // Save to EEPROM to persist settings
   saveToEEPROM(serial);
@@ -139,35 +134,15 @@ bool GPSConfig::setUpdateRate(HardwareSerial &serial, uint8_t rateHz) {
   return waitForUBXAck(serial, 0x06, 0x08, 500);
 }
 
-bool GPSConfig::setPowerSaveMode(HardwareSerial &serial, bool enable) {
-  // UBX-CFG-PM2: Power Save Mode configuration
-  if (enable) {
-    // Enable Power Save Mode with cyclic tracking
-    uint8_t payload[] = {
-        0x01,                   // version
-        0x08,                   // mode: Power Save Mode with cyclic tracking
-        0x00, 0x10,             // update period: 1 second
-        0x00, 0x10,             // search period: 1 second
-        0x00, 0x00,             // grid offset
-        0x40, 0x42, 0x0F, 0x00, // on-time, min acquisition time
-        0x00, 0x00, 0x00, 0x00  // reserved
-    };
-    sendUBXCommand(serial, 0x06, 0x3B, payload, sizeof(payload));
-  } else {
-    // Disable Power Save Mode (Max Performance)
-    uint8_t payload[] = {
-        0x01,                   // version
-        0x00,                   // mode: Max Performance
-        0x00, 0x10,             // update period
-        0x00, 0x10,             // search period
-        0x00, 0x00,             // grid offset
-        0x00, 0x00, 0x00, 0x00, // on-time, min acquisition
-        0x00, 0x00, 0x00, 0x00  // reserved
-    };
-    sendUBXCommand(serial, 0x06, 0x3B, payload, sizeof(payload));
-  }
+bool GPSConfig::setPowerMode(HardwareSerial &serial, GPSPowerMode mode) {
+  // UBX-CFG-RXM: reserved (8), lpMode (0 = max performance, 1 = power save,
+  // 4 = eco). The module refuses (NAK) a mode it does not have.
+  uint8_t payload[] = {0x08, (uint8_t)(mode == GPS_POWER_SAVE  ? 1
+                                       : mode == GPS_POWER_ECO ? 4
+                                                               : 0)};
+  sendUBXCommand(serial, 0x06, 0x11, payload, sizeof(payload));
 
-  return waitForUBXAck(serial, 0x06, 0x3B, 500);
+  return waitForUBXAck(serial, 0x06, 0x11, 500);
 }
 
 bool GPSConfig::setProtocolMode(HardwareSerial &serial, GPSProtocolMode mode) {
@@ -188,10 +163,8 @@ bool GPSConfig::setProtocolMode(HardwareSerial &serial, GPSProtocolMode mode) {
   payload[7] = 0x00;
 
   // Baudrate (keep current)
-  payload[8] = 0x80;
-  payload[9] = 0x25;
-  payload[10] = 0x00;
-  payload[11] = 0x00; // 9600
+  uint32_t baud = willyConfigPins.gpsBaudrate;
+  memcpy(&payload[8], &baud, sizeof(baud));
 
   // inProtoMask (input protocols)
   payload[12] = 0x07; // UBX + NMEA + RTCM
@@ -251,16 +224,9 @@ bool GPSConfig::setSatelliteFilter(HardwareSerial &serial,
   // UBX-CFG-NAVX5: Navigation Engine Expert Settings
   uint8_t payload[40] = {0};
 
-  // Mask
-  payload[0] = 0x00;
-  payload[1] = 0x04; // Bit 2: minCno
-
-  // Version
-  payload[2] = 0x00;
-  payload[3] = 0x02;
-
-  // minCno (minimum satellite signal strength)
-  payload[4] = minSignalDb;
+  // version (U2) = 0, mask1 (X2) at 2: bit 3 applies minCNO, which is at 12
+  payload[2] = 0x08;
+  payload[12] = minSignalDb;
 
   // Rest of payload is reserved/zeros
 

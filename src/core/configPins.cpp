@@ -67,6 +67,13 @@ void WillyConfigPins::fromJson(JsonObject obj) {
     }
     if (!root["rfModule"].isNull()) {
         rfModule = root["rfModule"].as<int>();
+#ifdef DEFAULT_RF_MODULE
+        // Files without "pinsRev" kept the old M5 default, which nobody chose
+        if (rfModule == M5_RF_MODULE && root["pinsRev"].isNull()) {
+            rfModule = DEFAULT_RF_MODULE;
+            count++;
+        }
+#endif
     } else {
         count++;
         log_e("Fail");
@@ -120,6 +127,11 @@ void WillyConfigPins::fromJson(JsonObject obj) {
             CC1101_bus = def;
             count++;
         }
+        // Files without "pinsRev" still have the radios on the display bus
+        if (root["pinsRev"].isNull() && CC1101_bus.mosi == (gpio_num_t)TFT_MOSI && def.mosi != CC1101_bus.mosi) {
+            CC1101_bus = def;
+            count++;
+        }
     } else {
         count++;
         log_e("Fail");
@@ -129,6 +141,10 @@ void WillyConfigPins::fromJson(JsonObject obj) {
         SPIPins def = NRF24_bus;
         NRF24_bus.fromJson(root["NRF24_Pins"].as<JsonObject>());
         if (NRF24_bus.sck == GPIO_NUM_NC && def.sck != GPIO_NUM_NC) {
+            NRF24_bus = def;
+            count++;
+        }
+        if (root["pinsRev"].isNull() && NRF24_bus.mosi == (gpio_num_t)TFT_MOSI && def.mosi != NRF24_bus.mosi) {
             NRF24_bus = def;
             count++;
         }
@@ -206,6 +222,7 @@ void WillyConfigPins::toJson(JsonObject obj) const {
     root["rfTx"] = rfTx;
     root["rfRx"] = rfRx;
     root["rfModule"] = rfModule;
+    root["pinsRev"] = 1;
     root["rfFreq"] = rfFreq;
     root["rfFxdFreq"] = rfFxdFreq;
     root["rfScanRange"] = rfScanRange;

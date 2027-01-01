@@ -1,5 +1,6 @@
 #include "../../include/interface.h"
 #include <Arduino.h>
+#include <nvs.h> // the Preferences library is not visible to variant files
 
 // Externs for button states from globals.h, needed by InputHandler
 extern volatile bool PrevPress;
@@ -14,6 +15,35 @@ extern volatile bool EscPress;
 // These are set once during _setup_gpio() and never change after.
 static bool joystickDetected = false;
 static bool joystickButtonDetected = false;
+
+// Axis thresholds: below "low" is left/up, above "high" is right/down.
+// Defaults for an uncalibrated KY-023; replaced by the calibrated center.
+static int joyXLow = 1500, joyXHigh = 3500;
+static int joyYLow = 1500, joyYHigh = 3500;
+
+static bool applyJoystickCenter(int x, int y) {
+  if (x < 500 || x > 3600 || y < 500 || y > 3600)
+    return false; // not a centered stick
+  joyXLow = x * 6 / 10;
+  joyXHigh = x + (4095 - x) * 6 / 10;
+  joyYLow = y * 6 / 10;
+  joyYHigh = y + (4095 - y) * 6 / 10;
+  return true;
+}
+
+// Called by the calibration screen; the center survives a reboot (NVS)
+bool setJoystickCenter(int x, int y) {
+  if (!applyJoystickCenter(x, y))
+    return false;
+  joystickDetected = true;
+  nvs_handle_t nvs;
+  if (nvs_open("joystick", NVS_READWRITE, &nvs) != ESP_OK)
+    return false;
+  bool saved = nvs_set_i32(nvs, "cx", x) == ESP_OK &&
+               nvs_set_i32(nvs, "cy", y) == ESP_OK && nvs_commit(nvs) == ESP_OK;
+  nvs_close(nvs);
+  return saved;
+}
 
 /***************************************************************************************
 ** Function name: _setup_gpio()
@@ -86,6 +116,14 @@ void _setup_gpio() {
   // Only enable joystick if BOTH axes are detected
   joystickDetected = joyX && joyY;
   joystickButtonDetected = joyBtn;
+  nvs_handle_t nvs;
+  if (nvs_open("joystick", NVS_READONLY, &nvs) == ESP_OK) {
+    int32_t cx = 0, cy = 0;
+    nvs_get_i32(nvs, "cx", &cx);
+    nvs_get_i32(nvs, "cy", &cy);
+    applyJoystickCenter(cx, cy);
+    nvs_close(nvs);
+  }
   if (!joystickDetected && (joyX || joyY)) {
     Serial.println("Warning: Joystick partially detected. Check connections.");
   }
@@ -146,13 +184,25 @@ void InputHandler(void) {
     return;
   last_check = millis();
 
-  // Reset flags
+  // This board has no ESC key: a short press is OK (sent on release) and holding
+  // the button is ESC (sent once, while still held).
+  constexpr uint32_t ESC_HOLD_MS = 600;
   static bool btn_last_state = HIGH;
+  static bool esc_sent = false;
+  static uint32_t pressed_at = 0;
 
 #ifdef JOY_BTN_PIN
   if (JOY_BTN_PIN >= 0) {
     bool btn_state = digitalRead(JOY_BTN_PIN);
     if (btn_state == LOW && btn_last_state == HIGH) {
+      pressed_at = millis();
+      esc_sent = false;
+    } else if (btn_state == LOW && !esc_sent &&
+               millis() - pressed_at >= ESC_HOLD_MS) {
+      esc_sent = true;
+      EscPress = true;
+      AnyKeyPress = true;
+    } else if (btn_state == HIGH && btn_last_state == LOW && !esc_sent) {
       SelPress = true;
       AnyKeyPress = true;
     }
@@ -160,31 +210,31 @@ void InputHandler(void) {
   }
 #endif
 
+  // Floating pins would generate ghost presses
+  if (!joystickDetected)
+    return;
+
   // Joystick Navigation - KY-023 Funduino Shield Configuration
-  // Valores calibrados para KY-023: ponto central ~2048, faixa de ativação
-  // ~1500-3500
 #ifdef JOY_X_PIN
   if (JOY_X_PIN >= 0) {
     int x = analogRead(JOY_X_PIN);
-    // Centro: ~2048, Limite inferior: < 1500 (esquerda), Limite superior: >
-    // 3500 (direita)
-    // The joystick has no ESC key: 1.5 s to the left is ESC, once each time it is held
+    // Also ESC: 1.5 s to the left is ESC, once each time it is held
     static uint32_t left_since = 0;
-    static bool esc_sent = false;
-    if (x >= 1500) {
+    static bool left_esc_sent = false;
+    if (x >= joyXLow) {
       left_since = 0;
-      esc_sent = false;
+      left_esc_sent = false;
     } else if (!left_since) {
       left_since = millis() | 1;
-    } else if (!esc_sent && millis() - left_since >= 1500) {
-      esc_sent = true;
+    } else if (!left_esc_sent && millis() - left_since >= 1500) {
+      left_esc_sent = true;
       EscPress = true;
     }
 
-    if (x < 1500) {
+    if (x < joyXLow) {
       PrevPress = true;
       AnyKeyPress = true;
-    } else if (x > 3500) {
+    } else if (x > joyXHigh) {
       NextPress = true;
       AnyKeyPress = true;
     }
@@ -194,12 +244,10 @@ void InputHandler(void) {
 #ifdef JOY_Y_PIN
   if (JOY_Y_PIN >= 0) {
     int y = analogRead(JOY_Y_PIN);
-    // Centro: ~2048, Limite inferior: < 1500 (cima), Limite superior: > 3500
-    // (baixo)
-    if (y < 1500) {
+    if (y < joyYLow) {
       UpPress = true;
       AnyKeyPress = true;
-    } else if (y > 3500) {
+    } else if (y > joyYHigh) {
       DownPress = true;
       AnyKeyPress = true;
     }

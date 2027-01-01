@@ -94,28 +94,20 @@ def load_checksum_file(input_file):
         return f.readline().strip()
 
 
-def minify_css(c):
-    minify_req = requests.post(
-        "https://www.toptal.com/developers/cssminifier/api/raw",
-        {"input": c.read().decode('utf-8')},
-    )
-    return c if minify_req is False else minify_req.text.encode('utf-8')
-
-
-def minify_js(js):
-    minify_req = requests.post(
-        'https://www.toptal.com/developers/javascript-minifier/api/raw',
-        {'input': js.read().decode('utf-8')},
-    )
-    return js if minify_req is False else minify_req.text.encode('utf-8')
-
-
-def minify_html(html):
-    minify_req = requests.post(
-        'https://www.toptal.com/developers/html-minifier/api/raw',
-        {'input': html.read().decode('utf-8')},
-    )
-    return html if minify_req is False else minify_req.text.encode('utf-8')
+def minify(tool, src):
+    """Minify online; without the service, embed the file as it is."""
+    raw = src.read()
+    try:
+        reply = requests.post(
+            f"https://www.toptal.com/developers/{tool}/api/raw",
+            {"input": raw.decode("utf-8")},
+            timeout=30,
+        )
+        reply.raise_for_status()
+        return reply.content
+    except requests.RequestException as e:
+        print(f"Warning: {tool} unavailable, embedding without minifying: {e}")
+        return raw
 
 
 # gzip web files
@@ -159,11 +151,11 @@ def prepare_www_files():
             with open(file, "rb") as src, gzip.open(gz_file, "wb") as dst:
                 ext = basename(file).rsplit(".", 1)[-1].lower()
                 if ext == 'html':
-                    minified = minify_html(src)
+                    minified = minify("html-minifier", src)
                 elif ext == 'css':
-                    minified = minify_css(src)
+                    minified = minify("cssminifier", src)
                 elif ext == 'js':
-                    minified = minify_js(src)
+                    minified = minify("javascript-minifier", src)
                 else:
                     raise ValueError(f"Unsupported file type: {ext}")
 

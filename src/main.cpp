@@ -9,6 +9,7 @@
 #include "core/serial_commands/cli.h"
 #include "core/wifi/wifi_common.h"
 #include "core/willy_logo.h"
+#include "core/utils.h"
 #include "core/willy_selfcheck.h"
 
 // Novos includes para arquitetura MVC e módulos
@@ -571,15 +572,9 @@ void init_clock() {
   struct timeval tv = {.tv_sec = epoch};
   settimeofday(&tv, nullptr);
 #else
-  struct tm timeinfo = {};
-  timeinfo.tm_year = CURRENT_YEAR - 1900;
-  timeinfo.tm_mon = 0x05;
-  timeinfo.tm_mday = 0x14;
-  time_t epoch = mktime(&timeinfo);
-  rtc.setTime(epoch);
-  clock_set = true;
-  struct timeval tv = {.tv_sec = epoch};
-  settimeofday(&tv, nullptr);
+  // Without a DS3231 the time stays unknown until NTP or the user sets it
+  if (!loadClockFromHardware())
+    Serial.println("[CLOCK] Sem hora: DS3231 ausente ou nunca ajustado");
 #endif
 }
 
@@ -769,19 +764,6 @@ void setup() {
 
   options.reserve(20); // preallocate some options space to avoid fragmentation
   Serial.println("[DEBUG] Options reserved");
-
-  // Set WiFi country to avoid warnings and ensure max power
-  const wifi_country_t country = {.cc = "US",
-                                  .schan = 1,
-                                  .nchan = 14,
-#ifdef CONFIG_ESP_PHY_MAX_TX_POWER
-                                  .max_tx_power =
-                                      CONFIG_ESP_PHY_MAX_TX_POWER, // 20
-#endif
-                                  .policy = WIFI_COUNTRY_POLICY_MANUAL};
-
-  esp_wifi_set_max_tx_power(80); // 80 translates to 20dBm
-  esp_wifi_set_country(&country);
 
   // Some GPIO Settings (such as CYD's brightness control must be set after tft
   // and sdcard)

@@ -51,7 +51,7 @@ void nrf_stealth_exfil() {
                 // Done!
                 tft.fillRect(10, 110, tftWidth - 20, 20, willyConfig.bgColor);
                 tft.setCursor(10, 110);
-                tft.println("Exfiltration Complete!");
+                tft.println("Envio terminado (sem confirmacao)");
                 delay(2000);
                 break;
             }

@@ -1,6 +1,6 @@
 # Willy: menus, funções reais e mudanças do firmware
 
-Atualizado em 30/12/2026. Este documento descreve como os menus estão agora, o que
+Atualizado em 01/01/2027. Este documento descreve como os menus estão agora, o que
 passou a funcionar de verdade, o que é falso e o que ficou de fora.
 
 > Nada daqui foi testado no aparelho ainda. O que foi conferido foi o código e a
@@ -17,7 +17,10 @@ aviso de que não tem função real. O código que existia por trás dele foi ap
 | RFID > Ataques | NFC Relay MITM, UID Collision, NFC Worm, MSRP Sniffer |
 | NRF24 > Ataques | Replay Attack, Impersonation MITM |
 | RF > Ataques | TPMS Spoof, Jammer Intermitente, Jammer Contínuo, Jammer Hopper |
-| Bluetooth > Ataques Avancados | Mesh Worm |
+| Bluetooth > Ataques Avancados | Mesh Worm, ATT Fuzzer, Adv Jammer, Battery Drain, AirTag Spoof, Long Range Atk, Pairing MITM |
+| WiFi > Ataques | Probe Req Flood, Karma Attack, Bad Message, Sleep Attack, SAE Commit Flood, Battery Drain, IoT Exploit Injector, Mesh Disruptor |
+| WiFi > Ataques > WPS | Auto All, PIN Brute (Native e Raw), Pixie Dust (Native e Raw), Null PIN Attack |
+| GPS > Protocolo | UBX (Binario), porque o rastreador e o wardriving só leem NMEA |
 
 Por que não viraram reais: são ferramentas de ataque que estavam pela metade
 (autopropagação, roubo de senha, persistência, interceptação de pagamento, clonagem ao
@@ -166,6 +169,33 @@ Revisão completa em 01/01/2027, compilada, mas ainda não testada no aparelho:
 - **Stealth Exfil do NRF24** envia o SSID, a senha do AP e o MAC deste aparelho pelo ar,
   sem criptografia. Agora ele explica isso e pede confirmação.
 
+### Varredura geral (01/01/2027)
+
+- **Joystick da N8R2**: nada nele gerava Esc, então muitas telas prendiam até o reset. Agora
+  segurar o botão por 0,6 s ou a alavanca para a esquerda por 1,5 s é Esc. "Calibrar
+  Joystick" passou a gravar o centro de verdade. Sem joystick ligado, ele não é mais lido.
+- **Arquivos**: clicar numa pasta só abria as opções dela. Agora a primeira é "Abrir Pasta".
+- **Relógio**: a hora era inventada (20 de junho) quando não havia NTP. Agora vem do DS3231,
+  do NTP ou de você. Sem nenhum deles, o relógio mostra "--:--:--".
+- **Teste ao ligar**: mostra o tamanho real do cartão e usa "[??]" no que não dá para verificar.
+- **CC1101**: o firmware escolhia o módulo de RF da M5Stack, nos pinos do I2C. O padrão agora é
+  o CC1101. Uma configuração antiga salva no aparelho é corrigida uma única vez.
+- **Pinos dos rádios**: CC1101 e NRF24 saíram do barramento da tela e do cartão. Agora usam
+  SCK 41, MOSI 42 e MISO 2, e o GDO0 do CC1101 é o 7 (o 33 não existe no módulo).
+  A "Config" do NRF24 também dava o mesmo CS aos dois rádios; cada um ficou com o seu.
+- **Cartão e tela**: o cartão reabria o barramento que a tela já usava, o que podia travar a
+  tela ao ligar. Agora os dois usam o mesmo objeto SPI.
+- **Ping Scan**: testava só a porta 80. Agora faz ping ICMP na faixa /24 do roteador.
+- **WPS Scan**: marcava toda rede WPA. Agora lista só as que anunciam WPS.
+- **WireGuard**: dizia "Connected!" sem conferir e mostrava a chave privada na porta serial.
+  Agora confere o arquivo, a hora e a criação do túnel. Ele não confirma se o servidor respondeu.
+- **GPS**: protocolo, modo de energia e filtro de sinal agora são enviados no formato da u-blox.
+- **USB (cartão como pendrive)**: não recusa mais gravação quando o cartão está quase cheio.
+- **Stealth Exfil (BLE)**: usa a codificação escolhida; antes era sempre Base64.
+- **AirTag Monitor**: contava qualquer aparelho da Apple. Agora conta só sinais Find My.
+- **Benchmark** (porta serial): não mede mais módulos ausentes nem inventa uso de CPU.
+- **Bateria por Bluetooth**: a placa não mede bateria, então não anuncia mais 0%.
+
 ### Código sem uso removido
 
 Saíram a resposta e a forma de onda de infravermelho sorteadas e um ícone incompleto. O
@@ -229,12 +259,14 @@ cópia no cartão quando ele está presente.
 1. Abrir cada menu da tela principal e voltar com Esc.
 2. Deixar a tela apagar sozinha e acendê-la com o joystick. Depois, Config > Energia:
    "Desligar" (RESET religa) e "Deep Sleep" (o botão do joystick acorda).
-3. Conferir se os itens `[falso]` aparecem em marrom e só mostram o aviso.
-4. Abrir um JPG, um PNG, um BMP e um GIF em Arquivos.
-5. RFID > Ler e Gravar > Emular URL, com um celular Android e um iPhone.
-6. Infravermelho > Config > Modulo IR, para ver o módulo detectado. Depois, Controle de TV e
+3. Em Config, calibrar o joystick, reiniciar e ver se o centro continua certo.
+4. Com o DS3231 ligado, acertar a hora, desligar da energia e ver se ela volta.
+5. Conferir se os itens `[falso]` aparecem em marrom e só mostram o aviso.
+6. Abrir um JPG, um PNG, um BMP e um GIF em Arquivos.
+7. RFID > Ler e Gravar > Emular URL, com um celular Android e um iPhone.
+8. Infravermelho > Config > Modulo IR, para ver o módulo detectado. Depois, Controle de TV e
    Ler IR.
-7. Deixar o Reset de Fábrica por último, porque ele zera as configurações.
+9. Deixar o Reset de Fábrica por último, porque ele zera as configurações.
 
 ## 8. Para quem mexe no código
 

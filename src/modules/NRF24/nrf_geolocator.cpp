@@ -30,6 +30,7 @@ void nrf_signal_geolocator() {
 
     int current_channel = 2;
     int max_signal = 0;
+    uint32_t peak_at = 0;
     int best_channel = 2;
 
     uint32_t start_time = millis();
@@ -48,6 +49,7 @@ void nrf_signal_geolocator() {
             if (strength_score > max_signal) {
                 max_signal = strength_score;
                 best_channel = current_channel;
+                peak_at = millis();
             }
 
             tft.fillRect(10, 90, tftWidth - 20, 20, willyConfig.bgColor);
@@ -66,8 +68,8 @@ void nrf_signal_geolocator() {
 
             current_channel = (current_channel + 1) % 125;
 
-            // decay peak over time to allow continuous tracking
-            if (random(0, 50) == 0) max_signal = 0;
+            // forget a peak after 3 s so the meter follows movement
+            if (millis() - peak_at > 3000) max_signal = 0;
         }
 
         if (CHECK_NRF_UART(mode) || CHECK_NRF_BOTH(mode)) {

@@ -139,16 +139,7 @@ bool BenchmarkManager::runBenchmark(const String &benchmark_name) {
   result.timestamp = millis();
   result.success = it->second(result);
 
-  if (result.success) {
-    results_.push_back(result);
-    logResult(result);
-
-    // Manter limite de resultados
-    if (results_.size() > config_.max_results) {
-      results_.erase(results_.begin());
-    }
-  }
-
+  // The measurement itself is stored by registerMetric()
   return result.success;
 }
 
@@ -198,9 +189,8 @@ void BenchmarkManager::endProfiling(uint32_t start_time, MetricType type,
   uint32_t duration_us = end_time - start_time;
 
   size_t memory_used = measureMemoryUsage();
-  float cpu_usage = measureCPUUsage();
-
-  registerMetric(type, operation, duration_us, memory_used, cpu_usage, success);
+  // CPU load is not measured: NAN becomes null in the report
+  registerMetric(type, operation, duration_us, memory_used, NAN, success);
 
   AdvancedLogger::getInstance().debug(LogModule::SYSTEM,
                                       "Profiling finalizado: %s - %u us",
@@ -250,7 +240,7 @@ String BenchmarkManager::generateReport(bool include_historical) {
 
   // Estatísticas gerais
   JsonObject stats = doc["statistics"].to<JsonObject>();
-  stats["cpu_avg"] = 0.0f;
+  stats["cpu_avg"] = nullptr;
   stats["memory_avg"] = 0;
   stats["latency_avg"] = 0;
 
@@ -382,7 +372,7 @@ JsonDocument BenchmarkManager::getStatistics() {
   }
 
   doc["total_results"] = results_.size();
-  doc["memory_usage"] = ESP.getFreeHeap();
+  doc["memory_usage"] = measureMemoryUsage();
   doc["uptime"] = millis();
 
   return doc;
@@ -408,47 +398,17 @@ void BenchmarkManager::runAutomatedBenchmarks() {
 void BenchmarkManager::logResult(const BenchmarkResult &result) {
   AdvancedLogger::getInstance().info(
       LogModule::SYSTEM,
-      "Benchmark result: %s - %u us, CPU: %.2f%%, Mem: %u bytes, Success: %s",
-      result.operation.c_str(), result.duration_us, result.cpu_usage_percent,
-      result.memory_used, result.success ? "true" : "false");
+      "Benchmark result: %s - %u us, Mem: %u bytes, Success: %s",
+      result.operation.c_str(), result.duration_us, result.memory_used, result.success ? "true" : "false");
 
   if (config_.log_to_sd) {
     saveResultsToSD();
   }
 }
 
-float BenchmarkManager::measureCPUUsage() {
-  // Medição simplificada de uso de CPU baseada em tempo de execução
-  // Em implementação completa, usaria FreeRTOS task stats
-  static uint32_t last_measurement = 0;
-  static uint32_t last_time = 0;
-
-  uint32_t current_time = xTaskGetTickCount() * portTICK_PERIOD_MS;
-  uint32_t current_measurement = xTaskGetTickCount();
-
-  if (last_time == 0) {
-    last_time = current_time;
-    last_measurement = current_measurement;
-    return 0.0f;
-  }
-
-  uint32_t time_diff = current_time - last_time;
-  if (time_diff == 0)
-    return 0.0f;
-
-  // Estimativa baseada em ticks do sistema
-  float usage =
-      (float)(current_measurement - last_measurement) / time_diff * 100.0f;
-
-  last_time = current_time;
-  last_measurement = current_measurement;
-
-  return min(usage, 100.0f);
-}
-
 size_t BenchmarkManager::measureMemoryUsage() {
-  // Retorna memória heap livre
-  return heap_caps_get_free_size(MALLOC_CAP_DEFAULT);
+  return heap_caps_get_total_size(MALLOC_CAP_DEFAULT) -
+         heap_caps_get_free_size(MALLOC_CAP_DEFAULT);
 }
 
 uint32_t BenchmarkManager::measureLatency(std::function<void()> operation) {
@@ -559,12 +519,8 @@ bool BenchmarkManager::benchmarkRFTransmission() {
     JsonDocument result;
     bool success = rfModule->executeCommand("transmit", result);
     return success;
-  } else {
-    uint32_t start = startProfiling("RF Transmission");
-    delay(50);
-    endProfiling(start, MetricType::RF_TRANSMIT_TIME, "RF Transmission", true);
-    return true;
   }
+  return false; // module not registered: nothing to measure
 }
 
 bool BenchmarkManager::benchmarkRFIDReading() {
@@ -574,12 +530,8 @@ bool BenchmarkManager::benchmarkRFIDReading() {
     JsonDocument result;
     bool success = rfidModule->executeCommand("read", result);
     return success;
-  } else {
-    uint32_t start = startProfiling("RFID Reading");
-    delay(75);
-    endProfiling(start, MetricType::RFID_READ_TIME, "RFID Reading", true);
-    return true;
   }
+  return false; // module not registered: nothing to measure
 }
 
 bool BenchmarkManager::benchmarkMLInference() {
@@ -591,12 +543,8 @@ bool BenchmarkManager::benchmarkMLInference() {
     bool success = mlModule->executeCommand("classify", result);
     endProfiling(start, MetricType::ML_INFERENCE_TIME, "ML Inference", success);
     return success;
-  } else {
-    uint32_t start = startProfiling("ML Inference");
-    delay(200);
-    endProfiling(start, MetricType::ML_INFERENCE_TIME, "ML Inference", true);
-    return true;
   }
+  return false; // module not registered: nothing to measure
 }
 
 bool BenchmarkManager::benchmarkMemoryStress() {

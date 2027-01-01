@@ -3,6 +3,7 @@ bool isConnectedWireguard = false;
 #include "wg.h"
 #include "core/display.h"
 #include "core/sd_functions.h"
+#include "core/utils.h"
 #include "core/wifi/wifi_common.h"
 #include <WireGuard-ESP32.h>
 #include <globals.h>
@@ -10,7 +11,7 @@ bool isConnectedWireguard = false;
 char private_key[45];
 IPAddress local_ip;
 char public_key[45];
-char endpoint_address[16];
+char endpoint_address[64];
 int endpoint_port = 31337;
 
 static constexpr const uint32_t UPDATE_INTERVAL_MS = 5000;
@@ -26,8 +27,6 @@ void parse_config_file(File configFile) {
 
     while (configFile.available()) {
         line = configFile.readStringUntil('\n');
-        Serial.println("==========PRINTING LINE");
-        Serial.println(line);
         line.trim();
 
         if (line.startsWith("[Interface]") || line.isEmpty() || line.startsWith("#")) {
@@ -40,7 +39,6 @@ void parse_config_file(File configFile) {
             value.trim();
 
             if (key.equalsIgnoreCase("PrivateKey")) {
-                Serial.println("Private Key: " + value);
                 strncpy(private_key, value.c_str(), sizeof(private_key) - 1);
                 private_key[sizeof(private_key) - 1] = '\0';
             } else if (key.equalsIgnoreCase("Address")) {
@@ -76,11 +74,11 @@ void parse_config_file(File configFile) {
 **  Function: read_and_parse_file
 **  tries to open file wg.conf on local SD
 **********************************************************************/
-void read_and_parse_file() {
+bool read_and_parse_file() {
     if (!setupSdCard()) {
         sdcardMounted = false;
-        Serial.println("Failed to initialize SD card");
-        return;
+        displayError("Cartao SD ausente", true);
+        return false;
     }
 
     File file = SD.open("/wg.conf");
@@ -94,13 +92,14 @@ void read_and_parse_file() {
         displayRedStripe("No wg.conf file", TFT_RED, willyConfig.priColor);
         tft.setTextColor(willyConfig.priColor, willyConfig.bgColor);
         delay(6000);
-        return;
+        return false;
     }
 
     Serial.println("Readed config file!");
 
     Serial.println("Found file!");
     parse_config_file(file);
+    return true;
 }
 
 /*********************************************************************
@@ -109,37 +108,32 @@ void read_and_parse_file() {
 **********************************************************************/
 void wg_setup() {
     if (!wifiConnected) wifiConnectMenu();
+    if (!wifiConnected) return;
 
-    read_and_parse_file();
+    private_key[0] = public_key[0] = endpoint_address[0] = '\0';
+    local_ip = IPAddress();
+    if (!read_and_parse_file()) return;
+    if (strlen(private_key) != 44 || strlen(public_key) != 44 || !endpoint_address[0] || endpoint_port <= 0 ||
+        endpoint_port > 65535 || local_ip == IPAddress()) {
+        displayError("wg.conf incompleto", true);
+        return;
+    }
 
-    Serial.println("Adjusting system time...");
-    configTime(9 * 60 * 60, 0, "ntp.jst.mfeed.ad.jp", "ntp.nict.jp");
-    tft.fillScreen(willyConfig.bgColor);
-    tft.setCursor(0, 0);
+    // The handshake carries a timestamp and the server refuses one older than the last it saw
+    if (!clock_set && !updateClockTimezone()) {
+        displayError("Sem hora certa: NTP nao respondeu", true);
+        return;
+    }
 
-    Serial.println("Connected. Initializing WireGuard...");
-    // tft.println("Connecting to\nwireguard...");
-    wg.begin(local_ip, private_key, endpoint_address, public_key, endpoint_port);
-    Serial.println(local_ip);
-    Serial.println(private_key);
-    Serial.println(endpoint_address);
-    Serial.println(public_key);
-    Serial.println(endpoint_port);
-
-    tft.fillScreen(willyConfig.bgColor);
-    tft.setCursor(0, 0);
-    tft.setTextSize(FG);
-
-    tft.setTextColor(TFT_GREEN, willyConfig.bgColor);
-    tft.println("Connected!");
-    tft.setTextColor(willyConfig.priColor, willyConfig.bgColor);
-    tft.println("IP on tunnel:");
-    tft.setTextColor(TFT_WHITE, willyConfig.bgColor);
-    tft.println(local_ip);
-    tft.setTextColor(willyConfig.priColor, willyConfig.bgColor);
-    Serial.println(local_ip);
-    delay(7000);
-    isConnectedWireguard = true;
+    displayInfo("Iniciando WireGuard...");
+    wg.end();
+    isConnectedWireguard = wg.begin(local_ip, private_key, endpoint_address, public_key, endpoint_port);
+    if (!isConnectedWireguard) {
+        displayError("Falha ao iniciar o tunel", true);
+        return;
+    }
+    // begin() only creates the interface, it does not wait for the server
+    displayInfo("Tunel criado: " + local_ip.toString() + ". Servidor nao verificado", true);
     tft.fillScreen(willyConfig.bgColor);
 }
 #endif

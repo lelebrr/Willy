@@ -110,7 +110,7 @@ public:
     bool assistNowEnabled = false;
 
     // Baudrate for advanced mode (higher speeds for higher update rates)
-    uint32_t advancedBaudrate = 9600;
+    uint32_t advancedBaudrate = 0; // 0 = keep the configured baudrate
 
     /////////////////////////////////////////////////////////////////////////////////////
     // Configuration Methods
@@ -146,12 +146,12 @@ public:
     bool setUpdateRate(HardwareSerial &serial, uint8_t rateHz);
 
     /**
-     * @brief Enable Power Save Mode
+     * @brief Set power mode (UBX-CFG-RXM)
      * @param serial HardwareSerial connected to GPS
-     * @param enable true to enable, false to disable
+     * @param mode Power mode
      * @return true if successful
      */
-    bool setPowerSaveMode(HardwareSerial &serial, bool enable);
+    bool setPowerMode(HardwareSerial &serial, GPSPowerMode mode);
 
     /**
      * @brief Set protocol mode (NMEA, UBX, or both)

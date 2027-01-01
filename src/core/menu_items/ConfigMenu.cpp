@@ -420,7 +420,7 @@ void ConfigMenu::testJoystick() {
   tft.setTextSize(FM);
   tft.drawCentreString("Teste do Joystick", tftWidth / 2, 10, 1);
   tft.setTextSize(FP);
-  tft.drawCentreString("Pressione ESC para sair", tftWidth / 2, 30, 1);
+  tft.drawCentreString("Segure o botao para sair", tftWidth / 2, 30, 1);
 
   tft.setTextSize(FM);
   tft.drawString("X: ", 10, 60);
@@ -447,14 +447,15 @@ void ConfigMenu::testJoystick() {
 
       // Show direction indicators
       tft.fillRect(10, 120, tftWidth - 20, 80, willyConfig.bgColor);
-      if (x < 1500)
+      // Same flags the menus use, so the test shows what they will see
+      if (check(PrevPress))
         tft.drawString("ESQUERDA", 10, 120);
-      else if (x > 3500)
+      else if (check(NextPress))
         tft.drawString("DIREITA", 10, 120);
 
-      if (y < 1500)
+      if (check(UpPress))
         tft.drawString("CIMA", 10, 140);
-      else if (y > 3500)
+      else if (check(DownPress))
         tft.drawString("BAIXO", 10, 140);
 
       if (btn == LOW)
@@ -471,8 +472,12 @@ void ConfigMenu::testJoystick() {
     delay(10);
   }
 
+  SelPress = NextPress = PrevPress = UpPress = DownPress = false;
   tft.fillScreen(willyConfig.bgColor);
 }
+
+// Boards with a joystick override this in their interface.cpp
+bool __attribute__((weak)) setJoystickCenter(int, int) { return false; }
 
 /*********************************************************************
 **  Function: calibrateJoystick
@@ -485,10 +490,12 @@ void ConfigMenu::calibrateJoystick() {
   tft.drawCentreString("Calibração do Joystick", tftWidth / 2, 10, 1);
   tft.setTextSize(FP);
   tft.drawCentreString("Mantenha o joystick no centro", tftWidth / 2, 30, 1);
-  tft.drawCentreString("Pressione o botão quando pronto", tftWidth / 2, 50, 1);
+  tft.drawCentreString("Aperte OK quando pronto", tftWidth / 2, 50, 1);
+  tft.drawCentreString("Segure o botao para cancelar", tftWidth / 2, 70, 1);
 
-  // Wait for button press
-  while (digitalRead(JOY_BTN_PIN) == HIGH) {
+  while (!check(SelPress)) {
+    if (check(EscPress))
+      return;
     delay(10);
   }
 
@@ -503,19 +510,14 @@ void ConfigMenu::calibrateJoystick() {
   centerX /= samples;
   centerY /= samples;
 
-  tft.fillScreen(willyConfig.bgColor);
-  tft.drawCentreString("Centro calibrado!", tftWidth / 2, 10, 1);
-  tft.drawString("Centro X: " + String(centerX), 10, 40);
-  tft.drawString("Centro Y: " + String(centerY), 10, 60);
-  tft.drawCentreString("Pressione OK", tftWidth / 2, 100, 1);
-
-  // Wait for button release and press again
-  while (digitalRead(JOY_BTN_PIN) == LOW)
-    delay(10);
-  while (digitalRead(JOY_BTN_PIN) == HIGH)
-    delay(10);
-
-  tft.fillScreen(willyConfig.bgColor);
+  if (setJoystickCenter(centerX, centerY))
+    displaySuccess("Centro salvo: X " + String(centerX) + " Y " +
+                       String(centerY),
+                   true);
+  else
+    displayError("Centro invalido ou nao salvo: X " + String(centerX) + " Y " +
+                     String(centerY),
+                 true);
 }
 
 /*********************************************************************

@@ -35,7 +35,7 @@ static const uint8_t RX = 44;
 static const uint8_t SDA = 8;
 static const uint8_t SCL = 17;
 
-// --- Barramento SPI (Compartilhado: TFT, Touch, SD, NRF×2, CC1101) ---
+// --- Barramento SPI (TFT, Touch, SD; os radios usam 41/42/2) ---
 static const uint8_t SS = 10; // TFT CS (default SS)
 static const uint8_t MOSI = 11;
 static const uint8_t SCK = 12;
@@ -98,10 +98,10 @@ static const uint8_t MISO = 13;
 #define CC1101_CS_PIN 18
 #endif
 #ifndef CC1101_GDO0
-#define CC1101_GDO0 33
+#define CC1101_GDO0 7
 #endif
 #ifndef CC1101_GDO2
-#define CC1101_GDO2 34
+#define CC1101_GDO2 -1 // not used by the firmware
 #endif
 
 // --- GPS NEO-6M (UART1) ---
@@ -124,17 +124,6 @@ static const uint8_t MISO = 13;
 #endif
 #ifndef IR_SERIAL_BAUD
 #define IR_SERIAL_BAUD 9600
-#endif
-
-// --- INMP441 Microfone I2S ---
-#ifndef I2S_SCK_PIN
-#define I2S_SCK_PIN 41 // BCLK
-#endif
-#ifndef I2S_WS_PIN
-#define I2S_WS_PIN 42 // LRCK / Word Select
-#endif
-#ifndef I2S_SD_PIN
-#define I2S_SD_PIN 2 // Data In (do microfone)
 #endif
 
 // --- Joystick KY-023 (Analógico + Digital) ---

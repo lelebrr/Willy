@@ -104,7 +104,6 @@ void dynamicBeaconFuzzer(const BeaconFuzzerConfig& config);
  * Como faz: Monitora clientes + injeta respostas spoofadas continuamente.
  * Para que serve: Dreno de bateria para testes de autonomia.
  */
-void clientBatteryDrain();
 
 /**
  * @brief Inicia ataque de drenagem de bateria em clientes específicos
@@ -170,7 +169,6 @@ void wpa3DowngradeAttack(const WPA3DowngradeConfig& config);
  * Como faz: Banco offline no SD + packet injection.
  * Para que serve: Teste de vulnerabilidades em dispositivos IoT.
  */
-void iotExploitInjector();
 
 /**
  * @brief Estrutura para exploit IoT
@@ -206,7 +204,6 @@ bool detectIoTDevice(const uint8_t* mac, OUIEntry& entry);
  * Como faz: Detecta mesh + flood path-request frames.
  * Para que serve: Teste de resiliência de redes mesh IoT empresariais.
  */
-void meshDisruptor();
 
 /**
  * @brief Estrutura para rede mesh detectada
@@ -412,7 +409,6 @@ void telnetScan();
 /**
  * @brief Probe Request Flood - Flood de probe requests
  */
-void probeRequestFlood();
 
 /**
  * @brief AP Clone Spam - Clona e spama APs
@@ -422,22 +418,18 @@ void apCloneSpam();
 /**
  * @brief Karma Attack - Responde a probes para atrair devices
  */
-void karmaAttack();
 
 /**
  * @brief Bad Message Attack - Envia mensagens ruins para crashar devices
  */
-void badMessageAttack();
 
 /**
  * @brief Sleep Attack - Ataque de sleep em associações
  */
-void sleepAttack();
 
 /**
  * @brief SAE Commit Flood - Flood para WPA3
  */
-void saeCommitFlood();
 
 //================================================================================
 // ESTRUTURAS PARA SNIFFERS

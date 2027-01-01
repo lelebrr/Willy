@@ -43,11 +43,6 @@ public:
   void addGlowEffect(int16_t x, int16_t y, uint16_t width, uint16_t height,
                      uint16_t color);
 
-  // Otimizações de performance
-  void renderCachedIcon(uint8_t index, int16_t x, int16_t y);
-  void updateDisplayOptimized();
-  void swapBuffers();
-
 private:
   SystemView() = default;
 
@@ -57,26 +52,6 @@ public:
   bool initialized_ = false;
   bool screenOn_ = false;
 
-  // Otimizações de performance para ESP32-S3
-  TFT_eSprite *backBuffer_ = nullptr;  // Double buffering
-  TFT_eSprite *spriteCache_ = nullptr; // Cache de sprites
-  bool doubleBufferingEnabled_ = true;
-
-  // Cache de ícones futuristas
-  struct CachedIcon {
-    const uint16_t *bitmap;
-    uint16_t width;
-    uint16_t height;
-    TFT_eSprite *sprite;
-    bool loaded;
-  };
-  CachedIcon iconCache_[16]; // Cache para até 16 ícones
-
-  // Métodos de otimização
-  void initDoubleBuffering();
-  void initSpriteCache();
-  void loadIconToCache(uint8_t index, const uint16_t *bitmap, uint16_t width,
-                       uint16_t height);
   void applyInitialSettings();
 };
 

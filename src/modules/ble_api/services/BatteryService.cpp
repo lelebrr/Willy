@@ -12,7 +12,7 @@ BatteryService::~BatteryService() {}
 void battery_handler_task(void *params) {
     NimBLECharacteristic *battery_char = static_cast<NimBLECharacteristic *>(params);
     while (true) {
-        uint8_t val = 0;
+        uint8_t val = getBattery();
         battery_char->setValue(&val, 1);
 
         vTaskDelay(pdMS_TO_TICKS(60000)); // Update battery every minute
@@ -20,6 +20,7 @@ void battery_handler_task(void *params) {
 }
 
 void BatteryService::setup(BLEServer *pServer) {
+    if (getBattery() <= 0) return; // no battery gauge: do not advertise a made-up 0%
 
     pService = pServer->createService(BLEUUID((uint16_t)0x180F));
 
@@ -28,8 +29,7 @@ void BatteryService::setup(BLEServer *pServer) {
         NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY
     );
 
-    // const uint8_t batLevel = getBattery();
-    const uint8_t batLevel = 0;
+    const uint8_t batLevel = getBattery();
     battery_char->setValue(&batLevel, 1); // initial value
 
     pService->start();
