@@ -24,8 +24,8 @@ JSValue native_irTransmit(JSContext *ctx, JSValue *this_val, int argc, JSValue *
     JSCStringBuf sb;
     const char *data = JS_ToCString(ctx, argv[0], &sb);
     const char *protocol = "NEC";
+    JSCStringBuf sb2; // protocol may point into it
     if (argc > 1 && JS_IsString(ctx, argv[1])) {
-        JSCStringBuf sb2;
         protocol = JS_ToCString(ctx, argv[1], &sb2);
     }
     int bits = 32;

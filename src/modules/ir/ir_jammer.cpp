@@ -371,14 +371,8 @@ void updateMaxSettings(JammerState &state) {
  * @param irsend Reference to the IR transmitter object
  */
 void setupJammer(IRsend &irsend) {
-    // Validate IR transmitter pin configuration
-    checkIrTxPin();
-
-    // Initialize IR transmission library
-    irsend.begin();
-
-    // Configure IR LED pin as output
     setup_ir_pin(willyConfigPins.irTx, OUTPUT);
+    irsend.begin();
 
     // Draw UI border on the display
     drawMainBorder();
@@ -589,14 +583,11 @@ void performSweepJamming(JammerState &state, IRsend &irsend) {
     // Faster update rate for smooth sweep
     if (currentMillis - state.last_update > 30) {
         // Update timing values based on current direction and speed
-        state.markTiming += state.sweepDirection * state.sweepSpeed;
+        int next = state.markTiming + state.sweepDirection * state.sweepSpeed; // signed: may go below 0
 
         // Change direction if we hit the min/max bounds
-        if (state.markTiming > state.maxTiming || state.markTiming < state.minTiming) {
-            state.sweepDirection *= -1; // Reverse direction
-            // Constrain to prevent exceeding bounds
-            state.markTiming = constrain(state.markTiming, state.minTiming, state.maxTiming);
-        }
+        if (next > state.maxTiming || next < state.minTiming) state.sweepDirection *= -1;
+        state.markTiming = constrain(next, (int)state.minTiming, (int)state.maxTiming);
 
         // For sweep mode, keep mark and space timings equal
         state.spaceTiming = state.markTiming;
@@ -697,10 +688,11 @@ void cleanupJammer(IRsend &irsend) {
  * Initializes hardware, runs the main loop, and handles cleanup
  */
 void startIrJammer() {
+    if (!irNeedsLed()) return;
 #ifdef USE_BOOST /// ENABLE 5V OUTPUT
     PPM.enableOTG();
 #endif
-    // Initialize IR transmitter with configured pin
+    checkIrTxPin(); // before irsend takes the pin
     IRsend irsend(willyConfigPins.irTx);
 
     // Initialize jammer state structure

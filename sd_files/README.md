@@ -267,38 +267,12 @@ infrared/
     └── 📄 universal.json
 ```
 
-### 📋 Formato de Arquivo IR
+### 📋 Formato, uso e gravação
 
-Os arquivos `.ir` seguem o formato IRremoteESP8266:
+Os arquivos seguem o formato `.ir` do Flipper Zero. Veja [infrared/README.md](infrared/README.md).
 
-```
-Protocol: NEC
-Address: 0x07
-Command: 0x02
-
-Raw: 9000,4500,560,560,560,560,560,1690,560,560,560,...
-```
-
-### 🎮 Uso dos Arquivos IR
-
-1. **Navegue até o arquivo**: Menu → IR → Custom IR
-2. **Selecione o arquivo**: Use o touchscreen
-3. **Envie o código**: Pressione o botão
-
-### 📖 Adicionando Novos Códigos
-
-#### Capturando via IR Reader
-
-1. Menu → IR → Read IR
-2. Aponte o controle remoto
-3. Pressione o botão desejado
-4. Salve no SD card
-
-#### Importando Banco de Dados
-
-1. Baixe o banco de dados IR
-2. Copie para `infrared/databases/`
-3. Acesse via Menu → IR → Database
+- **Enviar**: Infravermelho > IR Custom, ou Universal (SD) para tentar todos os arquivos.
+- **Gravar**: Infravermelho > Ler IR. Os sinais vão para `/WillyIR`.
 
 ---
 

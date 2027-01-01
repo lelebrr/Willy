@@ -14,6 +14,7 @@ public:
 
 private:
     void configMenu(void);
+    void moduleMenu(void);
     void modeMenu(void);
     void advancedConfigMenu(void);
     void frequencyMenu(void);

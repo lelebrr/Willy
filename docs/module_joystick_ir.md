@@ -134,6 +134,9 @@ void InputHandler(void) {
 }
 ```
 
+**ESC:** o joystick não tem botão de voltar. Segurar para a esquerda por 1,5 segundo equivale a
+ESC, em todo o firmware.
+
 ### 1.6 Troubleshooting
 
 **Problemas Comuns:**
@@ -173,100 +176,11 @@ void loop() {
 
 ---
 
-## 2. Infravermelho (IR) — Serial YS-IRTM v3.08
+## 2. Infravermelho (IR)
 
-Para detalhes técnicos sobre o módulo IR serial, consulte o documento dedicado: **[docs/ys_irtm_ir_serial.md](ys_irtm_ir_serial.md)**
+Ligação, módulos aceitos e limites: **[ys_irtm_ir_serial.md](ys_irtm_ir_serial.md)**.
+Menus e ferramentas: **[ir_advanced_attacks.md](ir_advanced_attacks.md)**.
 
-### 2.1 Especificações Técnicas
-
-**Módulo YS-IRTM v3.08:**
-
-- **Comunicação:** Serial UART (TTL)
-- **Baud Rate:** 9600 bps (padrão)
-- **Tensão de Operação:** 3.3V - 5V
-- **Protocolos:** Suporta múltiplos protocolos IR
-- **Alcance:** Até 10 metros (dependente do emissor)
-- **Consumo:** Baixo em standby
-
-### 2.2 Pinagem - ESP32-S3-WROOM-1-N8R2
-
-| Componente | Pino ESP32-S3 | UART | Protocolo |
-| :--- | :--- | :--- | :--- |
-| **TX** (Transmissão) | `1` | UART2 | Serial IR TX |
-| **RX** (Recepção) | `47` | UART2 | Serial IR RX |
-| **VCC** | `3.3V` | - | Alimentação |
-| **GND** | `GND` | - | Terra |
-
-### 2.3 Configuração do Firmware
-
-**Setup Inicial:**
-
-```cpp
-// Configuração dos pinos IR
-#define IR_SERIAL_TX_PIN 1    // ESP TX → YS-IRTM RXD
-#define IR_SERIAL_RX_PIN 47   // ESP RX ← YS-IRTM TXD
-#define IR_SERIAL_BAUD  9600
-
-void setup() {
-    // Inicialização da serial IR
-    Serial2.begin(IR_SERIAL_BAUD, SERIAL_8N1, IR_SERIAL_RX_PIN, IR_SERIAL_TX_PIN);
-}
-```
-
-### 2.4 Integração com o Sistema
-
-O módulo IR é integrado ao sistema através das classes em `src/modules/ir/`:
-
-- **IR Transmissão:** `ir_send.cpp`, `custom_ir.cpp`
-- **IR Recepção:** `ir_read.cpp`
-- **Ataques IR:** `advanced_ir_atks.cpp`, `TV-B-Gone.cpp`
-- **Configuração:** `ir_config.cpp`
-
-### 2.5 Protocolos Suportados
-
-O sistema suporta múltiplos protocolos IR através do módulo YS-IRTM:
-
-- **NEC:** Protocolo comum para TVs e dispositivos
-- **RC5:** Philips Pronto Code
-- **RC6:** Versão melhorada do RC5
-- **SONY:** SIRC Protocol
-- **PANASONIC:** Panasonic Protocol
-- **JVC:** JVC Protocol
-- **Samsung:** Samsung Protocol
-- **LG:** LG Protocol
-- **Custom:** Protocolos personalizados
-
-### 2.6 Exemplo de Uso
-
-**Transmissão IR:**
-
-```cpp
-#include "modules/ir/custom_ir.h"
-
-void sendIRCommand() {
-    // Envia comando NEC (Power TV)
-    uint32_t address = 0x00;
-    uint32_t command = 0x45;
-    sendNECCommand(address, command);
-}
-```
-
-**Recepção IR:**
-
-```cpp
-#include "modules/ir/ir_read.h"
-
-void setup() {
-    IRrecv irrecv(IR_SERIAL_RX_PIN);
-    irrecv.enableIRIn();
-}
-
-void loop() {
-    decode_results results;
-    if (irrecv.decode(&results)) {
-        // Processa comando recebido
-        Serial.printf("Protocolo: %d, Valor: %lx\n", results.decode_type, results.value);
-        irrecv.resume();
-    }
-}
-```
+O código fica em `src/modules/ir/`: `ir_codec.h` (protocolos), `ir_utils` (envio, leitura e
+arquivos), `ir_config` (ajustes), `ys_irtm` (módulo serial), `ir_remote` (controles de TV e ar,
+universal e repetidor), `custom_ir`, `ir_read`, `TV-B-Gone`, `ir_jammer` e `advanced_ir_atks`.

@@ -99,6 +99,24 @@ em uma pasta `tmp` ao lado do arquivo, para abrir mais rápido na próxima vez.
 | Device Predictor mostrava uma "confiança" inventada | **Identificar Marca** mostra só o que o protocolo do sinal permite saber |
 | Waveform mostrava o tempo pela metade | O tempo agora está em microssegundos reais |
 
+Em 01/01/2027 o infravermelho foi refeito:
+
+- **Módulo YS-IRTM funciona**: o firmware gerava os pulsos como se houvesse um LED no pino, e
+  com esse módulo nada era enviado. Ele agora é detectado. Só faz NEC; o resto pede LED IR e
+  receptor, e o firmware avisa. Veja [ys_irtm_ir_serial.md](ys_irtm_ir_serial.md).
+- **Arquivos `.ir`**: os 4.524 sinais decodificados de `sd_files` foram conferidos, ida e volta,
+  com a própria biblioteca de infravermelho.
+- **Config > Modo de Operacao** mudava a tela, mas não o sinal. Agora vale e fica gravado.
+- **Funções novas**: Controle de TV, Controle de Ar, Universal (SD), Repetidor IR e
+  Config > Modulo IR.
+- **WiFi Remote** pede o usuário e a senha da WebUI e mostra os `.ir` do cartão.
+- **Bancos em `infrared/databases`** tinham códigos inventados ou trocados. Foram refeitos com as
+  capturas reais. O firmware não lê esses arquivos; ele usa os `.ir`.
+- **Sair das telas**: o joystick não gerava ESC. Segurar para a esquerda por 1,5 segundo agora é
+  ESC em todo o firmware.
+
+Lista completa em [ir_advanced_attacks.md](ir_advanced_attacks.md).
+
 ### RFID
 
 - **Emular URL**: o PN532 se comporta como uma tag NFC com a URL que você digitar.
@@ -214,7 +232,8 @@ cópia no cartão quando ele está presente.
 3. Conferir se os itens `[falso]` aparecem em marrom e só mostram o aviso.
 4. Abrir um JPG, um PNG, um BMP e um GIF em Arquivos.
 5. RFID > Ler e Gravar > Emular URL, com um celular Android e um iPhone.
-6. Infravermelho > Ferramentas Avancadas > Testar Marca, com uma TV de cada marca.
+6. Infravermelho > Config > Modulo IR, para ver o módulo detectado. Depois, Controle de TV e
+   Ler IR.
 7. Deixar o Reset de Fábrica por último, porque ele zera as configurações.
 
 ## 8. Para quem mexe no código

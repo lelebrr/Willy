@@ -1,183 +1,79 @@
 /**
  * @file ir_config.h
- * @author Willy Firmware
- * @brief IR Advanced Configuration for IR Transmitter/Receiver
- * @version 1.0
- * 
- * Otimizações para o Módulo IR:
- * - Frequência de Modulação: Ajustável de 36-40kHz (padrão 38kHz)
- * - Preamble Mais Longo: Melhora AGC lock para maior distância
- * - Duty Cycle Otimizado: 50% para potência sem superaquecer
- * - Filtro de Ruído: Ignora códigos curtos ou repetidos
- * - Modo Pulsado Otimizado: Transmissão mais estável
+ * @brief Configuracao do infravermelho: modulo ligado a placa, ajustes de envio e de leitura.
+ *
+ * Os ajustes avancados so valem com mode == IR_MODE_ADVANCED. Quem os aplica e o ir_utils.
  */
-
 #ifndef __IR_CONFIG_H__
 #define __IR_CONFIG_H__
 
 #include <Arduino.h>
 
-// IR Operation Modes
-enum IRMode {
-    IR_MODE_STANDARD = 0,       // Padrão: 38kHz, configurações padrão
-    IR_MODE_ADVANCED = 1        // Avançado: Configurações otimizadas
+enum IRMode : uint8_t {
+    IR_MODE_STANDARD = 0, // cada protocolo usa a propria frequencia e o proprio duty
+    IR_MODE_ADVANCED = 1,
 };
 
-// IR Modulation Frequency options (kHz)
-enum IRModulationFrequency {
-    IR_FREQ_36KHZ = 36,         // 36kHz - Alguns dispositivos antigos
-    IR_FREQ_38KHZ = 38,         // 38kHz - Padrão mais comum
-    IR_FREQ_40KHZ = 40,         // 40kHz - Sony e outros
-    IR_FREQ_CUSTOM = 0          // Customizado
+// Value in kHz, or how to get it
+enum IRModulationFrequency : uint8_t {
+    IR_FREQ_CUSTOM = 0,
+    IR_FREQ_AUTO = 1, // a do protocolo
+    IR_FREQ_36KHZ = 36,
+    IR_FREQ_38KHZ = 38,
+    IR_FREQ_40KHZ = 40,
 };
 
-// IR Duty Cycle options (percent)
-enum IRDutyCycle {
-    IR_DUTY_33_PERCENT = 33,    // 33% - Padrão (menor consumo)
-    IR_DUTY_50_PERCENT = 50,    // 50% - Máxima potência (mais calor)
-    IR_DUTY_CUSTOM = 0          // Customizado
+// Value in percent, or how to get it
+enum IRDutyCycle : uint8_t {
+    IR_DUTY_CUSTOM = 0,
+    IR_DUTY_AUTO = 1, // o do protocolo
+    IR_DUTY_33_PERCENT = 33,
+    IR_DUTY_50_PERCENT = 50,
 };
 
-// IR Preamble Mode
-enum IRPreambleMode {
-    IR_PREAMBLE_STANDARD = 0,   // Padrão - Funciona na maioria
-    IR_PREAMBLE_LONG = 1,       // Longo - Melhor para distância
-    IR_PREAMBLE_EXTRA_LONG = 2  // Extra longo - Máxima distância
+// Pulses sent before the signal, to wake up the gain control of the receiver
+enum IRPreambleMode : uint8_t {
+    IR_PREAMBLE_STANDARD = 0, // nenhum
+    IR_PREAMBLE_LONG = 1,     // 1 pulso
+    IR_PREAMBLE_EXTRA_LONG = 2, // 3 pulsos
 };
 
-// IR Noise Filter Mode
-enum IRNoiseFilterMode {
-    IR_FILTER_OFF = 0,          // Desativado
-    IR_FILTER_LIGHT = 1,        // Leve - Filtra apenas ruído óbvio
-    IR_FILTER_MEDIUM = 2,       // Médio - Balanceado
-    IR_FILTER_AGGRESSIVE = 3    // Agressivo - Máxima filtragem
+enum IRNoiseFilterMode : uint8_t {
+    IR_FILTER_OFF = 0,
+    IR_FILTER_LIGHT = 1,
+    IR_FILTER_MEDIUM = 2,
+    IR_FILTER_AGGRESSIVE = 3,
 };
 
-// IR Transmission Power Mode
-enum IRPowerMode {
-    IR_POWER_NORMAL = 0,        // Normal - Uso padrão
-    IR_POWER_HIGH = 1,          // Alto - Maior distância
-    IR_POWER_BOOST = 2          // Boost - Máxima distância (cuidado com LED)
+enum IRPowerMode : uint8_t {
+    IR_POWER_NORMAL = 0, // pino com corrente padrao
+    IR_POWER_HIGH = 1,   // pino com corrente maxima
+    IR_POWER_BOOST = 2,  // corrente maxima e duty de 50%
 };
 
-/**
- * @brief IR Advanced Configuration Class
- * 
- * Gerencia todas as configurações avançadas do módulo IR
- */
-class IRConfig {
-public:
-    /////////////////////////////////////////////////////////////////////////////////////
-    // Constructor
-    /////////////////////////////////////////////////////////////////////////////////////
-    IRConfig();
-    
-    /////////////////////////////////////////////////////////////////////////////////////
-    // Configuration Properties
-    /////////////////////////////////////////////////////////////////////////////////////
-    
-    // Operation Mode
+enum IRModule : uint8_t {
+    IR_MODULE_AUTO = 0, // pergunta ao YS-IRTM se ele esta ligado
+    IR_MODULE_LED = 1,  // LED IR no pino TX e receptor (VS1838B, TSOP) no pino RX
+    IR_MODULE_YS = 2,   // YS-IRTM por serial: so NEC
+};
+
+// Plain data: saved as it is in the internal memory. Change IR_CONFIG_KEY if the layout changes
+struct IRConfig {
     IRMode mode = IR_MODE_STANDARD;
-    
-    // Modulation Frequency (kHz)
-    IRModulationFrequency frequency = IR_FREQ_38KHZ;
-    
-    // Custom frequency in Hz (if frequency == IR_FREQ_CUSTOM)
-    uint16_t customFrequencyHz = 38000;
-    
-    // Duty Cycle (percent)
-    IRDutyCycle dutyCycle = IR_DUTY_33_PERCENT;
-    
-    // Custom duty cycle (if dutyCycle == IR_DUTY_CUSTOM)
-    uint8_t customDutyCycle = 33;
-    
-    // Preamble Mode
+    IRModulationFrequency frequency = IR_FREQ_AUTO;
+    IRDutyCycle dutyCycle = IR_DUTY_AUTO;
     IRPreambleMode preambleMode = IR_PREAMBLE_STANDARD;
-    
-    // Noise Filter Mode
     IRNoiseFilterMode noiseFilter = IR_FILTER_OFF;
-    
-    // Minimum valid pulse width in microseconds (for noise filtering)
-    uint16_t minPulseWidth = 100;
-    
-    // Power Mode
     IRPowerMode powerMode = IR_POWER_NORMAL;
-    
-    // Repeat count for commands (additional repeats)
-    uint8_t repeatCount = 0;
-    
-    // Inter-command delay in milliseconds
-    uint16_t interCommandDelay = 20;
-    
-    /////////////////////////////////////////////////////////////////////////////////////
-    // Configuration Methods
-    /////////////////////////////////////////////////////////////////////////////////////
-    
-    /**
-     * @brief Get current modulation frequency in Hz
-     * @return Frequency in Hz
-     */
-    uint16_t getFrequencyHz() const;
-    
-    /**
-     * @brief Get current duty cycle as float (0.0-1.0)
-     * @return Duty cycle as float
-     */
-    float getDutyCycleFloat() const;
-    
-    /**
-     * @brief Get preamble multiplier (1x, 2x, 3x)
-     * @return Preamble multiplier
-     */
-    uint8_t getPreambleMultiplier() const;
-    
-    /**
-     * @brief Get minimum signal quality threshold (0-100)
-     * @return Quality threshold
-     */
-    uint8_t getMinSignalQuality() const;
-    
-    /////////////////////////////////////////////////////////////////////////////////////
-    // Helper Methods
-    /////////////////////////////////////////////////////////////////////////////////////
-    
-    /**
-     * @brief Get frequency description string
-     * @param freq Frequency enum
-     * @return Human readable string
-     */
-    static String getFrequencyString(IRModulationFrequency freq);
-    
-    /**
-     * @brief Get duty cycle description string
-     * @param duty Duty cycle enum
-     * @return Human readable string
-     */
-    static String getDutyCycleString(IRDutyCycle duty);
-    
-    /**
-     * @brief Get preamble mode description string
-     * @param mode Preamble mode enum
-     * @return Human readable string
-     */
-    static String getPreambleModeString(IRPreambleMode mode);
-    
-    /**
-     * @brief Get noise filter description string
-     * @param filter Noise filter enum
-     * @return Human readable string
-     */
-    static String getNoiseFilterString(IRNoiseFilterMode filter);
-    
-    /**
-     * @brief Get power mode description string
-     * @param mode Power mode enum
-     * @return Human readable string
-     */
-    static String getPowerModeString(IRPowerMode mode);
+    IRModule module = IR_MODULE_AUTO;
+    uint8_t customDutyCycle = 33;
+    uint16_t customFrequencyHz = 38000; // 30000 a 60000
+
+    bool advanced() const { return mode == IR_MODE_ADVANCED; }
+    void save() const;
 };
 
-// Global IR Config Instance
-extern IRConfig irConfig;
+// Loads the saved configuration on the first use
+IRConfig &irConfiguration();
 
 #endif // __IR_CONFIG_H__

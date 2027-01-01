@@ -6,13 +6,12 @@
  * @date 2024-07-17
  */
 
-#include <IRrecv.h>
 #include "globals.h"
+#include "ir_utils.h"
 
 class IrRead {
 public:
-    // IRrecv irrecv = IRrecv(willyConfigPins.irRx);
-    IRrecv irrecv = IRrecv(willyConfigPins.irRx, SAFE_STACK_BUFFER_SIZE / 2, 50);
+    WillyIRrecv irrecv;
 
     /////////////////////////////////////////////////////////////////////////////////////
     // Constructor
@@ -24,15 +23,13 @@ public:
     ///////////////////////////////////////////////////////////////////////////////////
     void setup();
     void loop();
-    void quickLoop();
 
-    String loop_headless(int max_loops);
+    String loop_headless(int timeout_s);
 
 private:
     bool _read_signal = false;
     decode_results results;
-    uint16_t *rawcode;
-    uint16_t raw_data_len;
+    IRCode code; // the last signal received
     int signals_read = 0;
     int button_pos = 0;
     String strDeviceContent = "";
@@ -54,10 +51,9 @@ private:
     void save_device();
     void save_signal();
     void discard_signal();
-    void append_to_file_str(String btn_name);
+    void toggle_raw();
+    void show_signal();
     bool write_file(String filename, FS *fs);
-    String parse_raw_signal();
-    String parse_state_signal();
     /////////////////////////////////////////////////////////////////////////////////////
     // Quick Remotes
     /////////////////////////////////////////////////////////////////////////////////////
@@ -81,5 +77,6 @@ private:
     "LIGHT_YELLOW", "SKY_BLUE", "ROSE",
     "MODE_FLASH", "MODE_STROBE", "MODE_FADE", "MODE_SMOOTH"
 };
-    std::vector<String> &quickButtons = quickButtonsTV;
+    std::vector<String> quickButtons = quickButtonsTV;
+    bool quickMode = false;
 };

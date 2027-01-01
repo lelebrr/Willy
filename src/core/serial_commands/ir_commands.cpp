@@ -18,26 +18,17 @@ uint32_t irRxCallback(cmd *c) {
   Argument arg = cmd.getArgument("raw");
   bool raw = arg.isSet();
 
-  IrRead *i = NULL; // avoid calling the constructor here
-
-  if (raw) {
-    i = new IrRead(true, true); // true -> headless mode, true = raw mode
-  } else {
-    i = new IrRead(true); // true -> headless mode
-  }
-
   Argument timeoutArg = cmd.getArgument("timeout");
   int timeout = timeoutArg.isSet() ? timeoutArg.getValue().toInt() : 10;
   if (timeout <= 0)
     timeout = 10;
 
   serialDevice->printf("Waiting for signal (timeout: %ds)...\n", timeout);
-  String r = i->loop_headless(timeout);
+  String r = IrRead(true, raw).loop_headless(timeout); // true -> headless mode
   if (r.length() == 0)
     return false;
 
   serialDevice->println(r);
-  delete i;
   return true;
 }
 
@@ -68,8 +59,7 @@ uint32_t irTxCallback(cmd *c) {
   code.address = address;
   code.command = command;
 
-  sendIRCommand(&code);
-  return true;
+  return sendIRCommand(&code);
 }
 
 uint32_t irTxRawCallback(cmd *c) {
@@ -101,8 +91,7 @@ uint32_t irTxRawCallback(cmd *c) {
   code.frequency = frequency;
   code.data = samples;
 
-  sendIRCommand(&code);
-  return true;
+  return sendIRCommand(&code);
 }
 
 uint32_t irTxFileCallback(cmd *c) {
@@ -133,7 +122,7 @@ uint32_t irTxFileCallback(cmd *c) {
     return false;
   }
 
-  return txIrFile(fs, filepath, hideDefaultUI);
+  return txIrFile(fs, filepath, hideDefaultUI == "true" || hideDefaultUI == "1");
 }
 
 uint32_t irTxBufferCallback(cmd *c) {

@@ -615,19 +615,8 @@ void loop() {
 | TXD | IR envia dados | `47` (ESP RX) | 🟢 Verde |
 | RXD | IR recebe comandos | `1` (ESP TX) | 🟡 Amarelo |
 
-```cpp
-HardwareSerial irSerial(2);
-
-void setup() {
-    irSerial.begin(9600, SERIAL_8N1, 47, 1);
-}
-
-// Enviar comando IR NEC:
-void sendIR(uint8_t addr, uint8_t cmd) {
-    uint8_t data[] = {0xA1, 0xF1, addr, cmd};
-    irSerial.write(data, 4);
-}
-```
+> O módulo trabalha em 5 V e só faz NEC. Proteja o GPIO 47 com divisor de tensão. Detalhes e a
+> alternativa com LED e receptor: [ys_irtm_ir_serial.md](ys_irtm_ir_serial.md).
 
 ---
 

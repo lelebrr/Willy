@@ -168,6 +168,19 @@ void InputHandler(void) {
     int x = analogRead(JOY_X_PIN);
     // Centro: ~2048, Limite inferior: < 1500 (esquerda), Limite superior: >
     // 3500 (direita)
+    // The joystick has no ESC key: 1.5 s to the left is ESC, once each time it is held
+    static uint32_t left_since = 0;
+    static bool esc_sent = false;
+    if (x >= 1500) {
+      left_since = 0;
+      esc_sent = false;
+    } else if (!left_since) {
+      left_since = millis() | 1;
+    } else if (!esc_sent && millis() - left_since >= 1500) {
+      esc_sent = true;
+      EscPress = true;
+    }
+
     if (x < 1500) {
       PrevPress = true;
       AnyKeyPress = true;

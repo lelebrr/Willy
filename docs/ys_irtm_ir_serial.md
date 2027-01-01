@@ -1,44 +1,54 @@
-# Módulo IR Serial YS-IRTM — Codificador e Decodificador
+# Módulo de infravermelho: YS-IRTM ou LED + receptor
 
-O **YS-IRTM v3.08** é um módulo de comunicação infravermelha de alto desempenho via Serial (UART). Ao contrário de LEDs IR comuns que exigem controle preciso de tempo (bit-banging), este módulo possui um MCU integrado que gerencia a codificação e decodificação dos sinais, simplificando radicalmente a integração e liberando o processamento do ESP32 para outras tarefas de pentest.
+O firmware aceita dois tipos de hardware nos mesmos pinos (GPIO 1 envia, GPIO 47 recebe):
 
-## Características Principais
+| | YS-IRTM (serial) | LED IR + receptor (VS1838B, TSOP) |
+|---|---|---|
+| Protocolos | Só NEC de 32 bits, a 38 kHz | Todos os da IRremoteESP8266 e sinais RAW |
+| Serve para | LG e outras marcas que usam NEC | TV-B-Gone, ar-condicionado, Samsung, Sony, Philips, Panasonic, repetidor, jammer |
+| Alimentação | 5 V | Receptor em 3,3 V; LED com transistor |
 
-- **Tensão de Operação**: 5V (Obrigatório para o correto funcionamento do decodificador).
-- **Interface de Comunicação**: Serial TTL (9600 baud por padrão).
-- **Funcionalidade**: Capacidade de enviar e receber comandos infravermelhos complexos via pacotes hexadecimais ou comandos AT.
+**Com o YS-IRTM, tudo o que não é NEC fica indisponível.** É um limite do módulo: o
+microcontrolador dele só codifica NEC. O firmware avisa na tela em vez de fingir que enviou.
 
----
+## Qual está ligado
 
-## Mapeamento de Pinos - Willy (ESP32-S3)
+Em **Infravermelho > Config > Modulo IR**:
 
-Para o projeto Willy no ESP32-S3, utilizamos pinos UART dedicados para evitar qualquer conflito com os módulos SPI (TFT/SD) ou I2C (Sensores).
+- **Automático**: na primeira vez que o infravermelho é usado, o firmware manda um comando
+  serial inofensivo. Se o módulo responder, é um YS-IRTM; se não, o firmware usa LED e receptor.
+- **LED** ou **YS-IRTM**: fixa a escolha.
 
-| Pino YS-IRTM | Função | ESP32-S3 (GPIO) | Cor do Fio (Sugerida) |
-| :--- | :--- | :--- | :--- |
-| **GND** | Terra (Ground) | **GND** | Preto |
-| **VCC** | Alimentação 5V | **5V / VIN** | Vermelho |
-| **RXD** | Recebe Dados | **1 (TX)** | Azul |
-| **TXD** | Envia Dados | **47 (RX)** | Amarelo |
+Até 2027-01-01 o firmware sempre gerava os pulsos no pino, como se houvesse um LED. Com um
+YS-IRTM ligado, nada era enviado nem lido.
 
-> [!IMPORTANT]
-> **Conexão Cruzada (Serial RX/TX)**: Lembre-se que o pino **RXD** do módulo IR deve ser conectado ao **TX** da placa ESP32 (GPIO 1), e o pino **TXD** do módulo ao **RX** da placa ESP32 (GPIO 47).
+## Ligação do YS-IRTM
 
----
+| Pino do módulo | ESP32-S3 |
+|---|---|
+| GND | GND |
+| VCC | 5 V |
+| RXD | GPIO 1 |
+| TXD | GPIO 47, **com divisor de tensão ou conversor de nível** |
 
-## Protocolo de Comunicação
+> Os pinos do ESP32-S3 não aceitam 5 V. Meça o TXD do módulo: se ele sair em 5 V, use um
+> divisor, por exemplo 1 kΩ do TXD ao GPIO 47 e 2 kΩ do GPIO 47 ao GND.
 
-O módulo utiliza um protocolo baseado em pacotes. Para transmitir um código infravermelho, o firmware envia uma sequência específica de bytes via serial.
+## Ligação do LED e do receptor
 
-- **Configuração da Porta Serial**: 9600 bps, 8 bits de dados, Sem paridade, 1 Bit de parada (Stop bit).
-- **Formato de Envio Típico**: `0xFA` + `Endereço` + `Comando` + `...`
+- **LED IR (940 nm)**: o pino sozinho dá pouco alcance. Use um transistor NPN (2N2222):
+  GPIO 1 > resistor de 1 kΩ > base; emissor no GND; LED em série com um resistor entre o
+  5 V e o coletor.
+- **Receptor de 38 kHz**: OUT no GPIO 47, VCC em 3,3 V, GND no GND.
 
-> [!NOTE]
-> O firmware **Willy** no ESP32-S3 está configurado para inicializar a `HardwareSerial(1)` especificamente nos pinos 1 e 47 para este módulo. Isto garante que o sistema possa farejar (sniffing) ou disparar sinais IR em background sem interromper o processamento da interface gráfica ou capturas de rede.
+## Protocolo serial do YS-IRTM
 
----
+9600 bps, 8N1.
 
-## Referências Técnicas
+| Comando | Bytes | Resposta |
+|---|---|---|
+| Enviar NEC | `FA F1 <end. baixo> <end. alto> <comando>` | `F1` |
+| Definir 9600 bps (usado para detectar) | `FA F3 02 00 00` | `F3` |
+| Código recebido | - | `<end. baixo> <end. alto> <comando>` |
 
-- [GitHub: Biblioteca Micropython YS-IRTM](https://github.com/mcauser/micropython-ys-irtm)
-- [Datasheet do Receptor IR M1838](https://aitendo3.sakura.ne.jp/aitendo_data/product_img/sensor/infrared/M1838-NEC-4P/M1838-NEC-4P_aitendo.pdf)
+Referência: [micropython-ys-irtm](https://github.com/mcauser/micropython-ys-irtm)

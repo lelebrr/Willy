@@ -1,41 +1,29 @@
-#ifndef __YS_IRTM__
-#define __YS_IRTM__
+/**
+ * @file ys_irtm.h
+ * @brief Modulo infravermelho YS-IRTM (UART 9600). So fala NEC de 32 bits.
+ *
+ * Protocolo: https://github.com/mcauser/micropython-ys-irtm
+ */
+#ifndef __YS_IRTM_H__
+#define __YS_IRTM_H__
 
 #include <Arduino.h>
-#include "globals.h"
+#include <HardwareSerial.h>
 
-/**
- * @class YS_IRTM
- * @brief Driver for YS-IRTM IR Serial Transceiver module.
- *
- * This module communicates via UART (9600 baud) and handles NEC protocol.
- * Command packet format for sending: 0xA1, 0xF1, Addr_H, Addr_L, Cmd
- */
 class YS_IRTM {
 public:
-    YS_IRTM();
-
-    void begin();
-    void end();
-
-    /**
-     * @brief Sends an IR NEC command via Serial.
-     * @param address 16-bit address
-     * @param command 8-bit command
-     */
-    void sendNEC(uint16_t address, uint8_t command);
-
-    /**
-     * @brief Checks for received IR data on Serial.
-     * @param address Pointer to store 16-bit address
-     * @param command Pointer to store 8-bit command
-     * @return true if a command was received
-     */
-    bool receiveNEC(uint16_t *address, uint8_t *command);
+  void begin(); // nos pinos IR TX/RX configurados
+  void end();
+  // Pergunta ao modulo se ele esta la, sem emitir nada
+  bool detect();
+  // Bytes na ordem em que vao ao ar; o modulo acrescenta o complemento do comando
+  bool send(uint8_t addr0, uint8_t addr1, uint8_t command);
+  bool receive(uint8_t bytes[3]);
 
 private:
-    HardwareSerial* _serial;
-    bool _initialized;
+  bool request(uint8_t command, uint8_t d1, uint8_t d2, uint8_t d3);
+  HardwareSerial _serial = HardwareSerial(1);
+  bool _running = false;
 };
 
 extern YS_IRTM ysIrtm;

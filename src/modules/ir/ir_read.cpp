@@ -16,50 +16,18 @@
 #include "globals.h"
 #include "ir_utils.h"
 #include "willy_logger.h"
-#include <IRrecv.h>
-#include <IRutils.h>
-
-#ifdef WILLY_IR_SERIAL
-#include "ys_irtm.h"
-#endif
-
-/* Dont touch this */
-// #define MAX_RAWBUF_SIZE 300
-#define IR_FREQUENCY 38000
-#define DUTY_CYCLE 0.330000
-
-String uint32ToString(uint32_t value) {
-  char buffer[12] = {0}; // 8 hex digits + 3 spaces + 1 null terminator
-  snprintf(buffer, sizeof(buffer), "%02lX %02lX %02lX %02lX", value & 0xFF,
-           (value >> 8) & 0xFF, (value >> 16) & 0xFF, (value >> 24) & 0xFF);
-  return String(buffer);
-}
-
-String uint32ToStringInverted(uint32_t value) {
-  char buffer[12] = {0}; // 8 hex digits + 3 spaces + 1 null terminator
-  snprintf(buffer, sizeof(buffer), "%02lX %02lX %02lX %02lX",
-           (value >> 24) & 0xFF, (value >> 16) & 0xFF, (value >> 8) & 0xFF,
-           value & 0xFF);
-  return String(buffer);
-}
 
 IrRead::IrRead(bool headless_mode, bool raw_mode) {
   headless = headless_mode;
   raw = raw_mode;
   setup();
 }
-bool quickloop = false;
 
 void IrRead::setup() {
-  irrecv.enableIRIn();
-
 #ifdef USE_BOOST /// ENABLE 5V OUTPUT
   PPM.enableOTG();
 #endif
 
-#ifdef WILLY_IR_SERIAL
-  displayWarning("ATIVE A CHAVE IR!", true);
-#endif
   // Checks if irRx pin is properly set
   const std::vector<std::pair<String, int>> pins = {IR_RX_PINS};
   int count = 0;
@@ -70,7 +38,7 @@ void IrRead::setup() {
   if (count == 0)
     gsetIrRxPin(true); // Open dialog to choose irRx pin
 
-  setup_ir_pin(willyConfigPins.irRx, INPUT_PULLUP);
+  irrecv.begin(); // only after the pin is chosen
   if (headless)
     return;
   // else
@@ -78,24 +46,28 @@ void IrRead::setup() {
   std::vector<Option> quickRemoteOptions = {
       {"TV",
        [&]() {
+         quickMode = true;
          quickButtons = quickButtonsTV;
          begin();
          return loop();
        }},
       {"AC",
        [&]() {
+         quickMode = true;
          quickButtons = quickButtonsAC;
          begin();
          return loop();
        }},
       {"SOUND",
        [&]() {
+         quickMode = true;
          quickButtons = quickButtonsSOUND;
          begin();
          return loop();
        }},
       {"LED STRIP",
        [&]() {
+         quickMode = true;
          quickButtons = quickButtonsLED;
          begin();
          return loop();
@@ -109,7 +81,6 @@ void IrRead::setup() {
        }},
       {"Config Controle Rapido  ",
        [&]() {
-         quickloop = true;
          loopOptions(quickRemoteOptions);
        }},
       {"Menu", yield},
@@ -120,41 +91,43 @@ void IrRead::setup() {
 void IrRead::loop() {
   if (serialcmdsTaskHandle != NULL)
     vTaskSuspend(serialcmdsTaskHandle);
-  while (1) {
-    if (check(EscPress)) {
-      if (serialcmdsTaskHandle != NULL)
-        vTaskResume(serialcmdsTaskHandle);
-      returnToMenu = true;
-      button_pos = 0;
-      quickloop = false;
-#ifdef USE_BOOST /// DISABLE 5V OUTPUT
-      PPM.disableOTG();
-#endif
-#ifdef WILLY_IR_SERIAL
-      ysIrtm.end();
-#endif
-      break;
-    }
+  while (!check(EscPress)) {
     if (check(NextPress))
       save_signal();
-    if (quickloop && button_pos == (int)quickButtons.size())
+    if (quickMode && button_pos == (int)quickButtons.size()) {
       save_device();
+      button_pos = 0;
+      begin();
+    }
     if (check(SelPress))
       save_device();
     if (check(PrevPress))
       discard_signal();
+    if (check(UpPress) || check(DownPress))
+      toggle_raw();
 
     read_signal();
+    delay(5);
   }
+  // nothing captured is lost by leaving
+  if (signals_read > 0)
+    save_device();
+
+  if (serialcmdsTaskHandle != NULL)
+    vTaskResume(serialcmdsTaskHandle);
+  returnToMenu = true;
+  irrecv.end();
+#ifdef USE_BOOST /// DISABLE 5V OUTPUT
+  PPM.disableOTG();
+#endif
 }
 
 void IrRead::begin() {
   _read_signal = false;
 
   display_banner();
-  if (quickloop) {
-    padprintln("Aguardando sinal do botao: " +
-               String(quickButtons[button_pos]));
+  if (quickMode) {
+    padprintln("Aguardando sinal do botao: " + quickButtons[button_pos]);
   } else {
     padprintln("Aguardando sinal...");
   }
@@ -163,6 +136,7 @@ void IrRead::begin() {
   display_btn_options();
 
   delay(300);
+  irrecv.resume();
 }
 
 void IrRead::cls() {
@@ -188,6 +162,8 @@ void IrRead::display_btn_options() {
   if (_read_signal) {
     padprintln("Pressione [PREV] p/ descartar");
     padprintln("Pressione [NEXT] p/ salvar");
+    if (irrecv.hasTimings())
+      padprintln("[CIMA/BAIXO] muda RAW/decodificado");
   }
   if (signals_read > 0) {
     padprintln("Pressione [OK]   p/ salvar disp");
@@ -196,258 +172,135 @@ void IrRead::display_btn_options() {
 }
 
 void IrRead::read_signal() {
-#ifdef WILLY_IR_SERIAL
-  uint16_t addr;
-  uint8_t cmd;
-  if (!_read_signal && ysIrtm.receiveNEC(&addr, &cmd)) {
-    results.decode_type = decode_type_t::NEC;
-    results.address = addr;
-    results.command = cmd;
-    results.bits = 32;
-    results.repeat = false;
-    raw = false;
-    _read_signal = true;
-
-    display_banner();
-    padprintln("Capturado (Serial):");
-    padprintln("Addr: 0x" + String(addr, HEX));
-    padprintln("Cmd:  0x" + String(cmd, HEX));
-
-    display_btn_options();
-    delay(500);
-    return;
-  }
-#endif
   if (_read_signal || !irrecv.decode(&results))
     return;
 
+  if (results.overflow) {
+    displayWarning("Sinal longo demais, tente de novo", true);
+    begin();
+    return;
+  }
   _read_signal = true;
-
-  // Always switches to RAW data, regardless of the decoding result
-  raw = true;
-
-  display_banner();
-
-  // Dump of signal details
-  padprint("Dados RAW Capt:");
-  String raw_signal = parse_raw_signal();
-  tft.println(raw_signal.substring(0, 45) +
-              (raw_signal.length() > 45
-                   ? "..."
-                   : "")); // Shows the RAW signal on the display
-
-  display_btn_options();
-
-  willyLogger.logIR(results.value, results.decode_type, results.bits, raw);
-
+  raw = false;
+  show_signal();
+  willyLogger.logIR(results.value, results.decode_type, results.bits, code.type == "raw");
   delay(500);
+}
+
+void IrRead::show_signal() {
+  code = irCodeFromResult(results, raw);
+  display_banner();
+  if (code.type == "raw") {
+    padprintln("RAW, " + String(results.rawlen - 1) + " tempos");
+    if (results.decode_type != decode_type_t::UNKNOWN)
+      padprintln("Parece: " + typeToString(results.decode_type));
+    padprintln(code.data.substring(0, 45) + (code.data.length() > 45 ? "..." : ""));
+  } else {
+    padprintln("Protocolo: " + code.protocol);
+    padprintln("Endereco:  " + code.address);
+    padprintln("Comando:   " + code.command);
+  }
+  display_btn_options();
+}
+
+void IrRead::toggle_raw() {
+  // Only for what the library decoded: the unknown ones are always raw
+  if (!_read_signal || !irrecv.hasTimings())
+    return;
+  raw = !raw;
+  show_signal();
+  delay(200);
 }
 
 void IrRead::discard_signal() {
   if (!_read_signal)
     return;
-  irrecv.resume();
   begin();
 }
 
 void IrRead::save_signal() {
   if (!_read_signal)
     return;
-  if (!quickloop) {
-    String btn_name = keyboard("Btn" + String(signals_read), 30, "Btn name:");
-    append_to_file_str(btn_name);
+  if (quickMode) {
+    code.name = quickButtons[button_pos];
   } else {
-    append_to_file_str(quickButtons[button_pos]);
-  }
-  signals_read++;
-  if (quickloop)
-    button_pos++;
-  discard_signal();
-  delay(100);
-}
-
-String IrRead::parse_state_signal() {
-  String r = "";
-  uint16_t state_len = (results.bits) / 8;
-  for (uint16_t i = 0; i < state_len; i++) {
-    // r += uint64ToString(results.state[i], 16) + " ";
-    r += ((results.state[i] < 0x10) ? "0" : ""); // adds 0 padding if necessary
-    r += String(results.state[i], HEX) + " ";
-  }
-  r.toUpperCase();
-  return r;
-}
-
-String IrRead::parse_raw_signal() {
-
-  rawcode = resultToRawArray(&results);
-  raw_data_len = getCorrectedRawLength(&results);
-
-  String signal_code = "";
-
-  for (uint16_t i = 0; i < raw_data_len; i++) {
-    signal_code += String(rawcode[i]) + " ";
-  }
-
-  delete[] rawcode;
-  rawcode = nullptr;
-  signal_code.trim();
-
-  return signal_code;
-}
-
-void IrRead::append_to_file_str(String btn_name) {
-  strDeviceContent += "name: " + btn_name + "\n";
-
-  if (raw) {
-    strDeviceContent += "type: raw\n";
-    strDeviceContent += "frequency: " + String(IR_FREQUENCY) + "\n";
-    strDeviceContent += "duty_cycle: " + String(DUTY_CYCLE) + "\n";
-    strDeviceContent += "data: " + parse_raw_signal() + "\n";
-  } else {
-    // parsed signal
-    // https://github.com/jamisonderek/flipper-zero-tutorials/wiki/Infrared
-    strDeviceContent += "type: parsed\n";
-    switch (results.decode_type) {
-    case decode_type_t::RC5: {
-      if (results.command > 0x3F)
-        strDeviceContent += "protocol: RC5X\n";
-      else
-        strDeviceContent += "protocol: RC5\n";
-      break;
-    }
-    case decode_type_t::RC6: {
-      strDeviceContent += "protocol: RC6\n";
-      break;
-    }
-    case decode_type_t::SAMSUNG: {
-      strDeviceContent += "protocol: Samsung32\n";
-      break;
-    }
-    case decode_type_t::SONY: {
-      // check address and command ranges to find the exact protocol
-      if (results.address > 0xFF)
-        strDeviceContent += "protocol: SIRC20\n";
-      else if (results.address > 0x1F)
-        strDeviceContent += "protocol: SIRC15\n";
-      else
-        strDeviceContent += "protocol: SIRC\n";
-      break;
-    }
-    case decode_type_t::NEC: {
-      // check address and command ranges to find the exact protocol
-      if (results.address > 0xFFFF)
-        strDeviceContent += "protocol: NEC42ext\n";
-      else if (results.address > 0xFF1F)
-        strDeviceContent += "protocol: NECext\n";
-      else if (results.address > 0xFF)
-        strDeviceContent += "protocol: NEC42\n";
-      else
-        strDeviceContent += "protocol: NEC\n";
-      break;
-    }
-    case decode_type_t::UNKNOWN: {
-      Serial.print("unknown protocol, try raw mode");
+    code.name = keyboard("Btn" + String(signals_read), 30, "Nome do botao:");
+    if (code.name == "\x1B" || code.name == "") { // cancelled: the signal is still there
+      show_signal();
       return;
     }
-    default: {
-      strDeviceContent +=
-          "protocol: " + typeToString(results.decode_type, results.repeat) +
-          "\n";
-      break;
-    }
-    }
-
-    strDeviceContent += "address: " + uint32ToString(results.address) + "\n";
-    strDeviceContent += "command: " + uint32ToString(results.command) + "\n";
-
-    // extra fields not supported on flipper
-    strDeviceContent += "bits: " + String(results.bits) + "\n";
-    if (hasACState(results.decode_type))
-      strDeviceContent += "state: " + parse_state_signal() + "\n";
-    else if (results.bits > 32)
-      strDeviceContent += "value: " + uint32ToString(results.value) + " " +
-                          uint32ToString(results.value >> 32) +
-                          "\n"; // MEMO: from uint64_t
-    else
-      strDeviceContent +=
-          "value: " + uint32ToStringInverted(results.value) + "\n";
-
-    /*
-    Serial.println(results.bits);
-    Serial.println(results.address);
-    Serial.println(results.command);
-    Serial.println(results.overflow);
-    Serial.println(results.repeat);
-    Serial.println("value:");
-    serialPrintUint64(results.address, HEX);
-    serialPrintUint64(results.command, HEX);
-    Serial.print("resultToHexidecimal: ");
-    Serial.println(resultToHexidecimal(&results));
-    Serial.println(results.value);
-    String value = uint32ToString(results.value ) + " " +
-    uint32ToString(results.value>> 32); value.replace(" ", ""); uint64_t
-    value_int = strtoull(value.c_str(), nullptr, 16); Serial.println(value_int);
-    */
   }
-  strDeviceContent += "#\n";
+  strDeviceContent += irCodeToText(code);
+  signals_read++;
+  if (quickMode && ++button_pos == (int)quickButtons.size())
+    return; // loop() saves the device
+  discard_signal();
+  delay(100);
 }
 
 void IrRead::save_device() {
   if (signals_read == 0)
     return;
 
-  String filename = keyboard("MyDevice", 30, "File name:");
+  String filename = keyboard("MeuControle", 30, "Nome do arquivo:");
+  if (filename == "\x1B" || filename == "") {
+    bool discard = false;
+    options = {
+        {"Salvar com nome automatico", yield},
+        {"Descartar " + String(signals_read) + " sinais", [&]() { discard = true; }},
+    };
+    loopOptions(options);
+    if (!discard) {
+      filename = "controle_" + String(millis()); // never loses what was captured
+    } else {
+      signals_read = 0;
+      strDeviceContent = "";
+      begin();
+      return;
+    }
+  }
 
   display_banner();
 
   FS *fs = nullptr;
-
-  bool sdCardAvailable = setupSdCard();
-  bool littleFsAvailable = checkLittleFsSize();
-
-  if (sdCardAvailable && littleFsAvailable) {
-    // ask to choose one
-    options = {
-        {"SD Card", [&]() { fs = &SD; }},
-        {"LittleFS", [&]() { fs = &LittleFS; }},
-    };
-
-    loopOptions(options);
-  } else if (sdCardAvailable) {
-    fs = &SD;
-  } else if (littleFsAvailable) {
-    fs = &LittleFS;
-  };
-
-  if (fs && write_file(filename, fs)) {
-    displaySuccess("Arq salvo no " +
-                       String((fs == &SD) ? "SD Card" : "LittleFS") + ".",
-                   true);
+  if (!irStorage(fs)) {
+    displayError("Sem armazenamento disponivel", true);
+  } else if (write_file(filename, fs)) {
+    displaySuccess("Salvo no " + String((fs == &SD) ? "cartao SD" : "LittleFS"), true);
     signals_read = 0;
     strDeviceContent = "";
-  } else
-    displayError(fs ? "Erro ao gravar arq." : "Sem armaz. disponivel.", true);
+  } else {
+    displayError("Erro ao gravar o arquivo", true);
+  }
 
-  delay(1000);
-
-  irrecv.resume();
   begin();
 }
 
-String IrRead::loop_headless(int max_loops) {
+// Protocols the Flipper does not know: name of the library and the value or A/C state
+static IRCode libraryCode(const decode_results &r) {
+  IRCode code;
+  code.type = "parsed";
+  code.protocol = typeToString(r.decode_type);
+  code.bits = r.bits;
+  const bool isState = hasACState(r.decode_type);
+  for (int i = 0; i < (r.bits + 7) / 8; i++) {
+    uint8_t byte = isState ? r.state[i] : r.value >> (8 * ((r.bits + 7) / 8 - 1 - i));
+    char text[4];
+    snprintf(text, sizeof(text), i ? " %02X" : "%02X", byte);
+    code.data += text;
+  }
+  return code;
+}
 
-  while (!irrecv.decode(&results)) { // MEMO: default timeout is 15ms
-    max_loops -= 1;
-    if (max_loops <= 0) {
+String IrRead::loop_headless(int timeout_s) {
+  const uint32_t start = millis();
+  while (!irrecv.decode(&results)) {
+    if (millis() - start >= timeout_s * 1000UL) {
       Serial.println("timeout");
       return ""; // nothing received
     }
-    delay(1000);
-    // delay(50);
+    delay(10);
   }
-
-  irrecv.disableIRIn();
 
   if (!raw && results.decode_type == decode_type_t::UNKNOWN) {
     Serial.println("# decoding failed, try raw mode");
@@ -455,21 +308,17 @@ String IrRead::loop_headless(int max_loops) {
   }
 
   if (results.overflow)
-    displayWarning("buffer overflow, dados truncados", true);
-
+    Serial.println("# buffer overflow, truncated data");
   if (results.repeat)
     Serial.println("# repeat signal detected");
 
-  String r = "Filetype: IR signals file\n";
-  r += "Version: 1\n";
-  r += "#\n";
-  r += "#\n";
+  code = irCodeFromResult(results, raw);
+  if (!raw && code.type == "raw")
+    code = libraryCode(results);
+  irrecv.end();
 
-  strDeviceContent = "";
-  append_to_file_str("Unknown"); // writes on strDeviceContent
-  r += strDeviceContent;
-
-  return r;
+  code.name = "Unknown";
+  return "Filetype: IR signals file\nVersion: 1\n#\n#\n" + irCodeToText(code);
 }
 
 bool IrRead::write_file(String filename, FS *fs) {
@@ -506,22 +355,15 @@ bool IrRead::write_file(String filename, FS *fs) {
       (*fs).remove("/WillyIR/" + filename + ".ir");
       break;
     case 3:
-      filename = keyboard(filename, 30, "File name:");
+      {
+        String typed = keyboard(filename, 30, "Nome do arquivo:");
+        if (typed != "\x1B" && typed != "")
+          filename = typed;
+      }
       display_banner();
       break;
     }
   }
-
-  /*
-  /Old "Add num index" solution
-
-  if ((*fs).exists("/WillyIR/" + filename + ".ir")) {
-      int i = 1;
-      filename += "_";
-      while((*fs).exists("/WillyIR/" + filename + String(i) + ".ir")) i++;
-      filename += String(i);
-  }
-  */
 
   File file = (*fs).open("/WillyIR/" + filename + ".ir", FILE_WRITE);
 
@@ -529,24 +371,8 @@ bool IrRead::write_file(String filename, FS *fs) {
     return false;
   }
 
-  file.println("Filetype: Willy IR File");
-  file.println("Version: 1");
-  file.println("#");
-  file.println("# " + filename);
-  file.print(strDeviceContent);
-
+  String content = "Filetype: IR signals file\nVersion: 1\n#\n# " + filename + "\n" + strDeviceContent;
+  bool ok = file.print(content) == content.length(); // a full card writes less
   file.close();
-  delay(100);
-  return true;
-}
-
-void IrRead::quickLoop() {
-  while (true) {
-    if (check(EscPress)) {
-      returnToMenu = true;
-      break;
-    }
-    read_signal();
-    delay(10); // small delay to prevent overwhelming
-  }
+  return ok;
 }

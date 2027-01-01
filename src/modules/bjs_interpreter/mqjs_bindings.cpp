@@ -16,7 +16,7 @@ extern "C" {
 #include "core/mykeyboard.h"
 #include "helpers_js.h"
 #include "modules/badusb_ble/ducky_typer.h"
-#include "modules/ir/ys_irtm.h"
+#include "modules/ir/custom_ir.h"
 #include "modules/rf/rf_send.h"
 #include "modules/rf/rf_utils.h"
 #include "mqjs_stdlib.h"
@@ -527,28 +527,41 @@ static JSValue func_device_sdk(JSContext *ctx, JSValue *this_val, int argc,
   return JS_NewStringLen(ctx, ESP.getSdkVersion(), strlen(ESP.getSdkVersion()));
 }
 
-// ir.tx(protocol, address, command)
+// ir.tx(protocol, address, command): protocol as in the .ir files
 static JSValue func_ir_tx(JSContext *ctx, JSValue *this_val, int argc,
                           JSValue *argv) {
+  if (argc < 3)
+    return JS_FALSE;
+  JSCStringBuf buf;
+  const char *protocol = JS_TO_CSTRING(ctx, argv[0], &buf);
   int addr = 0, cmd = 0;
-  if (argc > 1)
-    JS_ToInt32(ctx, &addr, argv[1]);
-  if (argc > 2)
-    JS_ToInt32(ctx, &cmd, argv[2]);
-  ysIrtm.sendNEC(addr, cmd);
-  return JS_TRUE;
+  JS_ToInt32(ctx, &addr, argv[1]);
+  JS_ToInt32(ctx, &cmd, argv[2]);
+  IRCode code(protocol ? protocol : "", irFieldText(addr), irFieldText(cmd));
+  return JS_NewBool(sendIRCommand(&code, true));
 }
 
-// ir.send(protocol, data, bits)
+// ir.send(protocol, data, bits): data as a number or as a hex string
 static JSValue func_ir_send(JSContext *ctx, JSValue *this_val, int argc,
                             JSValue *argv) {
-  int addr = 0, cmd = 0;
-  if (argc > 1)
-    JS_ToInt32(ctx, &addr, argv[1]);
+  if (argc < 2)
+    return JS_FALSE;
+  JSCStringBuf buf1, buf2;
+  const char *protocol = JS_TO_CSTRING(ctx, argv[0], &buf1);
+  String name = protocol ? protocol : "";
+  String data;
+  if (JS_IsString(ctx, argv[1])) {
+    const char *text = JS_TO_CSTRING(ctx, argv[1], &buf2);
+    data = text ? text : "";
+  } else {
+    double number = 0; // more than 31 bits do not fit in an int
+    JS_ToNumber(ctx, &number, argv[1]);
+    data = String((unsigned long long)number, HEX);
+  }
+  int bits = 32;
   if (argc > 2)
-    JS_ToInt32(ctx, &cmd, argv[2]);
-  ysIrtm.sendNEC(addr, cmd);
-  return JS_TRUE;
+    JS_ToInt32(ctx, &bits, argv[2]);
+  return JS_NewBool(sendDecodedCommand(name, data, bits, true));
 }
 
 // keyboard.input(msg, def, maxLen)

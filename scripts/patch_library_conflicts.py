@@ -65,6 +65,12 @@ conflicts = [
         r'\binit\(\);',
         'picojpeg_init();'
     ),
+    (
+        # Lets the advanced IR settings change frequency and duty of every protocol
+        ".pio/libdeps/*/IRremoteESP8266/src/IRsend.h",
+        r'  void enableIROut\(uint32_t freq',
+        '  virtual void enableIROut(uint32_t freq'
+    ),
 ]
 
 for file_pattern, search, replace in conflicts:
