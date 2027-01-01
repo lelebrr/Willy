@@ -27,6 +27,7 @@ public:
         SAVE_MODE,
         VIEW_MODE,
         KEYS_MODE,
+        COPY_MODE,
         IDLE_MODE
     };
 
@@ -96,6 +97,7 @@ private:
     void check_card();
     void write_custom_uid();
     void clone_card();
+    void copy_card();
     void erase_card();
     void write_data();
     void write_ndef_data();
@@ -112,6 +114,7 @@ private:
     void create_ndef_message();
     void create_ndef_url();
     void create_ndef_text();
+    void create_ndef_wifi();
     void finish_ndef(const String &text, byte offset);
 };
 

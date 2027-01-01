@@ -1,0 +1,25 @@
+Filetype: Willy RFID File
+Version 1
+Device type: MIFARE Ultralight
+# Modelo em branco: troque o UID e os dados
+UID: 04 01 02 03 04 05 06
+SAK: 00
+ATQA: 00 44
+# Memory dump
+Pages total: 16
+Page 0: 04 01 02 8F
+Page 1: 03 04 05 06
+Page 2: 04 48 00 00
+Page 3: E1 10 06 00
+Page 4: 03 00 FE 00
+Page 5: 00 00 00 00
+Page 6: 00 00 00 00
+Page 7: 00 00 00 00
+Page 8: 00 00 00 00
+Page 9: 00 00 00 00
+Page 10: 00 00 00 00
+Page 11: 00 00 00 00
+Page 12: 00 00 00 00
+Page 13: 00 00 00 00
+Page 14: 00 00 00 00
+Page 15: 00 00 00 00

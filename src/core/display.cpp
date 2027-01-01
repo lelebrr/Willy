@@ -1181,6 +1181,11 @@ void turnOffDisplay() { setBrightness(0, false); }
 
 // Funções de arquivo e imagem (implementações básicas)
 #define MAX_ITEMS (int)((tftHeight - 20) / (LH * FM))
+// Invented files are brown too, like the fake menu items
+static uint16_t fileColor(const FileList &file) {
+    return file.filename.startsWith(FAKE_PREFIX) ? TFT_BROWN : willyConfig.priColor;
+}
+
 Opt_Coord listFiles(int index, std::vector<FileList> fileList) {
     Opt_Coord coord;
     tft.drawPixel(0, 0, willyConfig.bgColor);
@@ -1205,7 +1210,7 @@ Opt_Coord listFiles(int index, std::vector<FileList> fileList) {
             if (fileList[i].folder == true)
                 tft.setTextColor(getColorVariation(willyConfig.priColor), willyConfig.bgColor);
             else if (fileList[i].operation == true) tft.setTextColor(ALCOLOR, willyConfig.bgColor);
-            else { tft.setTextColor(willyConfig.priColor, willyConfig.bgColor); }
+            else { tft.setTextColor(fileColor(fileList[i]), willyConfig.bgColor); }
 
             if (index == i) {
                 txt = ">";
@@ -1213,7 +1218,7 @@ Opt_Coord listFiles(int index, std::vector<FileList> fileList) {
                 coord.y = tft.getCursorY();
                 coord.size = nchars;
                 coord.fgcolor =
-                    fileList[i].folder ? getColorVariation(willyConfig.priColor) : willyConfig.priColor;
+                    fileList[i].folder ? getColorVariation(willyConfig.priColor) : fileColor(fileList[i]);
                 coord.bgcolor = willyConfig.bgColor;
             } else txt = " ";
             txt += fileList[i].filename + "                 ";

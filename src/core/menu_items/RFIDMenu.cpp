@@ -42,6 +42,7 @@ void RFIDMenu::optionsMenu() {
 
 void RFIDMenu::readWriteMenu() {
     options = {
+        {"Copiar tag",    [=]() { TagOMatic(TagOMatic::COPY_MODE); }      },
         {"Ler tag",       [=]() { TagOMatic(); }                          },
 #ifndef LITE_VERSION
         {"Ler EMV",       [=]() { EMVReader(); }                          },
@@ -67,11 +68,11 @@ void RFIDMenu::attacksMenu() {
     options = {
         {"APDU Fuzzer",          [=]() { APDUCommandFuzzer(); }   },
         {"Testar Chaves Padrao", [=]() { MifareDefaultKeys(); }   },
+        {"Live Injection",       [=]() { NDEFLiveEmulation(); }   },
+        {"Skimmer Hunter",       [=]() { ReaderFieldDetector(); } },
+        {"UID Obfuscator",       [=]() { RandomUidEmulation(); }  },
         fakeOption("NFC Relay MITM"),
         fakeOption("UID Collision"),
-        fakeOption("Live Injection"),
-        fakeOption("Skimmer Hunter"),
-        fakeOption("UID Obfuscator"),
         fakeOption("NFC Worm"),
         fakeOption("MSRP Sniffer"),
         {"Voltar",               [this]() { optionsMenu(); }      },

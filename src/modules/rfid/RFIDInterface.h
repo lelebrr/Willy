@@ -36,10 +36,10 @@ public:
     byte begin = 0x03;
     byte messageSize;
     byte header = 0xD1;
-    byte tnf = 0x01;
+    byte tnf = 0x01; // type length
     byte payloadSize;
     byte payloadType;
-    byte payload[140];
+    byte payload[180]; // starts with the rest of the type when it is longer
     byte end = 0xFE;
   } NdefMessage;
 
@@ -81,10 +81,14 @@ public:
   int clone();
   int erase();
   int write(int cardBaudRate = 0);
+  int write_keys(); // keys and access bits of the dump, always after write()
   int write_ndef();
   int load();
   int load_from(const String &path); // Willy .rfid or Flipper .nfc
   int save(String filename);
+
+  // Any tag in reach, without touching the loaded one
+  bool tag_in_field();
 
   // Searches both keys of every sector; the result is in key_report()
   int find_keys();
@@ -121,6 +125,7 @@ protected:
   virtual bool felica_write(byte block, const byte *data) { return false; }
 
 private:
+  int try_dictionary();
   std::vector<SectorKeys> _sectorKeys;
   Uid _keysOwner = {};
 
@@ -139,6 +144,7 @@ private:
   int probe_pages(byte *firstPages);
 
   int write_classic(int block, const byte *data);
+  int write_trailer(int sector, const byte *data);
   int write_ultralight(int page, const byte *data);
 };
 

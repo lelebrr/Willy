@@ -6,5 +6,8 @@
 void APDUCommandFuzzer();
 void MifareDefaultKeys();
 void NDEFUrlEmulation();
+void NDEFLiveEmulation();
+void RandomUidEmulation();
+void ReaderFieldDetector();
 
 #endif

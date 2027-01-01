@@ -30,6 +30,7 @@ public:
         BATTERY_INFO_MODE,
         FACTORY_RESET_MODE,
         CHANGE_SLOT_MODE,
+        CYCLE_SLOTS_MODE,
 
         LF_READ_MODE,
         LF_SCAN_MODE,
@@ -121,6 +122,7 @@ private:
     void getBatteryInfo();
     void factoryReset();
     void changeActiveSlot();
+    void cycleSlots();
 
     /////////////////////////////////////////////////////////////////////////////////////
     // Helpers

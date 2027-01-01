@@ -83,6 +83,10 @@ void Chameleon::loop() {
       changeActiveSlot();
       break;
 
+    case CYCLE_SLOTS_MODE:
+      cycleSlots();
+      break;
+
     case FULL_SCAN_MODE:
       fullScanTags();
       break;
@@ -167,6 +171,7 @@ void Chameleon::selectMode() {
 
   addOptionSetMode("Scan Completo", FULL_SCAN_MODE);
   addOptionSetMode("Trocar Slot Ativo", CHANGE_SLOT_MODE);
+  addOptionSetMode("Ciclo de Slots", CYCLE_SLOTS_MODE);
   addOptionSetMode("Reset de Fabrica", FACTORY_RESET_MODE);
 
   loopOptions(options);
@@ -232,6 +237,7 @@ void Chameleon::setMode(AppMode mode) {
     break;
 
   case CHANGE_SLOT_MODE:
+  case CYCLE_SLOTS_MODE:
   case LF_SAVE_MODE:
   case HF_SAVE_MODE:
   case BATTERY_INFO_MODE:
@@ -246,6 +252,7 @@ void Chameleon::displayBanner() {
 
   switch (currentMode) {
   case CHANGE_SLOT_MODE:
+  case CYCLE_SLOTS_MODE:
     printSubtitle("TROCAR SLOT");
     break;
   case BATTERY_INFO_MODE:
@@ -481,6 +488,24 @@ void Chameleon::customLFUid() {
       {"Emular", [this]() { setMode(LF_EMULATION_MODE); }},
   };
   loopOptions(options);
+}
+
+// Presents the 8 slots one after the other, until [ESC]
+void Chameleon::cycleSlots() {
+  padprintln("3 segundos em cada slot. [ESC] para parar.");
+  bool ok = chmUltra.cmdChangeMode(chmUltra.HW_MODE_EMULATOR);
+  bool stop = false;
+  for (int slot = 1; ok && !stop; slot = slot % 8 + 1) {
+    ok = chmUltra.cmdChangeActiveSlot(slot);
+    printCenterFootnote("Slot ativo: " + String(slot));
+    for (int i = 0; ok && !stop && i < 60; i++) {
+      stop = check(EscPress);
+      delay(50);
+    }
+  }
+  if (!ok)
+    displayError("Erro ao trocar de slot.", true);
+  setMode(BATTERY_INFO_MODE);
 }
 
 void Chameleon::emulateLF() {

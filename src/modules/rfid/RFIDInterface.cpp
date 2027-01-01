@@ -10,6 +10,7 @@
 using namespace TagLayout;
 
 #define RFID_FOLDER "/WillyRFID"
+#define KEY_DICTIONARY RFID_FOLDER "/dicionario.dic"
 #define FELICA_BLOCKS 14 // S_PAD0..S_PAD13 of FeliCa Lite
 
 static const std::array<byte, 6> DEFAULT_KEYS[] = {
@@ -94,8 +95,9 @@ bool RFIDInterface::try_key(byte block, bool useKeyB, const byte *key) {
 bool RFIDInterface::open_sector(int sector, bool useKeyB, bool search) {
   const byte block = firstBlock(sector);
   SectorKeys &keys = _sectorKeys[sector];
-  if (keys.known[useKeyB])
-    return try_key(block, useKeyB, keys.key[useKeyB]);
+  // The key can be stale: a copy has the UID of the original, not its keys
+  if (keys.known[useKeyB] && try_key(block, useKeyB, keys.key[useKeyB]))
+    return true;
   if (!search)
     return false;
 
@@ -149,7 +151,60 @@ int RFIDInterface::find_keys() {
       return TAG_NOT_PRESENT;
     }
   }
+  if (status == TAG_AUTH_ERROR)
+    status = try_dictionary();
   release();
+
+  // Remembered, so that reading and copying this card find them again
+  for (const SectorKeys &keys : _sectorKeys)
+    for (int k = 0; k < 2; k++)
+      if (keys.known[k]) {
+        String text = hexToStr((uint8_t *)keys.key[k], 6);
+        text.replace(" ", "");
+        if (!willyConfig.mifareKeys.count(text))
+          willyConfig.addMifareKey(text);
+      }
+  return status;
+}
+
+// Big key list on the SD card, one key per line. Read line by line: it does
+// not have to fit in the memory.
+int RFIDInterface::try_dictionary() {
+  if (!sdcardMounted)
+    return TAG_AUTH_ERROR;
+  File file = SD.open(KEY_DICTIONARY, FILE_READ);
+  if (!file)
+    return TAG_AUTH_ERROR;
+
+  int status = TAG_AUTH_ERROR;
+  for (uint32_t line = 0; status == TAG_AUTH_ERROR && file.available(); line++) {
+    if (line % 16 == 0)
+      progressHandler(file.position(), file.size(), "Dicionario do SD");
+    String text = file.readStringUntil('\n');
+    text = text.substring(0, 12);
+    byte key[6];
+    if (parse_hex(text, key, 6) != 6)
+      continue;
+    status = SUCCESS;
+    for (size_t s = 0; s < _sectorKeys.size(); s++) {
+      for (bool useKeyB : {false, true}) {
+        SectorKeys &keys = _sectorKeys[s];
+        if (keys.known[useKeyB])
+          continue;
+        if (try_key(firstBlock(s), useKeyB, key)) {
+          memcpy(keys.key[useKeyB], key, 6);
+          keys.known[useKeyB] = true;
+        } else {
+          status = TAG_AUTH_ERROR;
+        }
+      }
+    }
+    if (check(EscPress))
+      status = CANCELLED;
+    else if (!reselect())
+      status = TAG_NOT_PRESENT;
+  }
+  file.close();
   return status;
 }
 
@@ -407,6 +462,43 @@ int RFIDInterface::write_classic(int block, const byte *data) {
   return opened ? FAILURE : TAG_AUTH_ERROR;
 }
 
+int RFIDInterface::write_trailer(int sector, const byte *data) {
+  const byte first = firstBlock(sector);
+  const byte trailer = first + sectorSize(sector) - 1;
+  auto matches = [&]() {
+    byte current[16];
+    if (!try_key(first, false, data))
+      return false;
+    if (!read_16(trailer, current)) {
+      reselect();
+      return false;
+    }
+    if (memcmp(current + 6, data + 6, 4) != 0)
+      return false;
+    return keyBReadable(data) ? memcmp(current + 10, data + 10, 6) == 0
+                              : try_key(first, true, data + 10);
+  };
+
+  bool opened = false;
+  bool done = matches();
+  for (bool useKeyB : {false, true}) {
+    if (done || !open_sector(sector, useKeyB))
+      continue;
+    opened = true;
+    write_block(trailer, data);
+    if (!reselect())
+      return TAG_NOT_PRESENT;
+    done = matches();
+  }
+  if (!done)
+    return opened ? FAILURE : TAG_AUTH_ERROR;
+  SectorKeys &keys = _sectorKeys[sector];
+  memcpy(keys.key[0], data, 6);
+  memcpy(keys.key[1], data + 10, 6);
+  keys.known[0] = keys.known[1] = true;
+  return SUCCESS;
+}
+
 int RFIDInterface::write_ultralight(int page, const byte *data) {
   byte current[16];
   for (int attempt = 0; attempt < 2; attempt++) {
@@ -499,6 +591,37 @@ int RFIDInterface::write(int cardBaudRate) {
   return status == SUCCESS && !written ? FAILURE : status;
 }
 
+int RFIDInterface::write_keys() {
+  if (!select())
+    return TAG_NOT_PRESENT;
+  const int sectors = classicSectors(target.sak);
+  if (!sectors || target.sak != uid.sak) {
+    release();
+    return sectors ? TAG_NOT_MATCH : NOT_IMPLEMENTED;
+  }
+  reset_keys(sectors);
+
+  int status = SUCCESS;
+  int written = 0;
+  for_each_page(strAllPages, [&](int page, const byte *data, int size) {
+    if (size != 16 || !isTrailer(page) || sectorOf(page) >= sectors ||
+        !trailerComplete(data))
+      return true;
+    progressHandler(sectorOf(page) + 1, sectors, "Gravando chaves");
+    status = write_trailer(sectorOf(page), data);
+    written += status == SUCCESS;
+    return status == SUCCESS;
+  });
+  release();
+  return status == SUCCESS && written < sectors ? TAG_AUTH_ERROR : status;
+}
+
+bool RFIDInterface::tag_in_field() {
+  const bool found = select();
+  release();
+  return found;
+}
+
 int RFIDInterface::erase() {
   if (!select())
     return TAG_NOT_PRESENT;
@@ -554,12 +677,13 @@ int RFIDInterface::write_ndef() {
   byte message[sizeof(ndefMessage.payload) + 12] = {
       ndefMessage.begin, ndefMessage.messageSize, ndefMessage.header,
       ndefMessage.tnf,   ndefMessage.payloadSize, ndefMessage.payloadType};
-  if (ndefMessage.payloadSize > sizeof(ndefMessage.payload)) {
+  const size_t content = ndefMessage.payloadSize + ndefMessage.tnf - 1;
+  if (content > sizeof(ndefMessage.payload)) {
     release();
     return FAILURE;
   }
-  memcpy(message + 6, ndefMessage.payload, ndefMessage.payloadSize);
-  const int size = ndefMessage.payloadSize + 7;
+  memcpy(message + 6, ndefMessage.payload, content);
+  const int size = content + 7;
   message[size - 1] = ndefMessage.end;
 
   int status = size > (end - 4) * 4 ? TAG_TOO_SMALL : SUCCESS;

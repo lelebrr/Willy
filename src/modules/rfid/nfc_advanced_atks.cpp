@@ -135,35 +135,167 @@ void APDUCommandFuzzer() {
 
 void MifareDefaultKeys() { TagOMatic tool(TagOMatic::KEYS_MODE); }
 
-void NDEFUrlEmulation() {
-  String url = keyboard("https://", NdefUrlTag::MAX_URL, "URL da tag:");
-  if (url == "\x1B" || url.length() == 0)
+// Live: {n} in the URL becomes the number of the read, and [OK] changes the
+// URL without leaving.
+static void emulateUrl(bool live) {
+  auto ask = [](const String &current) {
+    const String url = keyboard(current, NdefUrlTag::MAX_URL, "URL da tag:");
+    return url == "\x1B" ? String() : url;
+  };
+  String url = ask("https://");
+  if (url.isEmpty())
     return;
-
-  drawMainBorderWithTitle("Emular URL");
-  padprintln(url);
-  padprintln("");
-  padprintln("Aproxime um celular com NFC.");
-  padprintln("[ESC] para sair.");
 
   PN532 *nfcModule = openPn532();
   if (!nfcModule)
     return;
 
-  NdefUrlTag tag(url.c_str());
+  uint32_t reads = 0;
+  auto show = [&]() {
+    drawMainBorderWithTitle(live ? "Live Injection" : "Emular URL");
+    padprintln(url);
+    padprintln("");
+    padprintln("Aproxime um celular com NFC.");
+    if (live) {
+      padprintln("[OK] troca a URL. {n} vira o numero da leitura.");
+      padprintln("Leituras: " + String(reads));
+    }
+    padprintln("[ESC] para sair.");
+  };
+  show();
+
   uint8_t request[255];
   uint8_t response[NdefUrlTag::MAX_RESPONSE];
-
   while (!check(EscPress)) {
+    if (live && check(SelPress)) {
+      const String changed = ask(url);
+      if (!changed.isEmpty())
+        url = changed;
+      show();
+    }
     if (!nfcModule->nfc.TgInitAsTarget())
       continue;
     printCenterFootnote("Leitor conectado");
 
+    String content = url;
+    if (live)
+      content.replace("{n}", String(++reads));
+    NdefUrlTag tag(content.c_str());
     uint8_t length = sizeof(request);
     while (nfcModule->nfc.TgGetData(request, &length)) {
       nfcModule->nfc.TgSetData(response, tag.respond(request, length, response));
     }
+    if (live)
+      show();
     printCenterFootnote("Leitor afastado ");
+  }
+
+  delete nfcModule;
+  returnToMenu = true;
+}
+
+void NDEFUrlEmulation() { emulateUrl(false); }
+void NDEFLiveEmulation() { emulateUrl(true); }
+
+// The library keeps these two private and has no command for a chosen UID nor
+// for the chip status. Naming a private member is allowed in an explicit
+// instantiation.
+using WaitReady = bool (Adafruit_PN532::*)(uint16_t);
+using ReadData = void (Adafruit_PN532::*)(uint8_t *, uint8_t);
+template <WaitReady wait, ReadData read> struct PN532Access {
+  friend bool pn532Command(Adafruit_PN532 &nfc, uint8_t *command, uint8_t length,
+                           uint8_t *frame, uint8_t size, uint16_t timeout) {
+    if (!nfc.sendCommandCheckAck(command, length, 1000) ||
+        !(nfc.*wait)(timeout))
+      return false;
+    (nfc.*read)(frame, size);
+    return frame[5] == 0xD5 && frame[6] == command[0] + 1;
+  }
+};
+bool pn532Command(Adafruit_PN532 &, uint8_t *, uint8_t, uint8_t *, uint8_t,
+                  uint16_t);
+template struct PN532Access<&Adafruit_PN532::waitready,
+                            &Adafruit_PN532::readdata>;
+
+// A tag whose UID changes all the time. The PN532 always sends 08 as the first
+// byte, which is the mark of a random UID in ISO 14443-3.
+void RandomUidEmulation() {
+  PN532 *nfcModule = openPn532();
+  if (!nfcModule)
+    return;
+
+  drawMainBorderWithTitle("UID Obfuscator");
+  padprintln("O UID muda a cada 5 segundos.");
+  padprintln("[ESC] para sair.");
+
+  uint8_t command[38] = {0x8C, 0x05, 0x04, 0x00, 0, 0, 0, 0x20};
+  uint8_t frame[64];
+  uint32_t reads = 0;
+  uint32_t changed = 0;
+  bool first = true;
+  while (!check(EscPress)) {
+    if (first || millis() - changed > 5000) {
+      first = false;
+      changed = millis();
+      esp_fill_random(command + 4, 3);
+      char text[40];
+      snprintf(text, sizeof(text), "UID 08 %02X %02X %02X  Leituras %lu ",
+               command[4], command[5], command[6], (unsigned long)reads);
+      printCenterFootnote(text);
+    }
+    if (!pn532Command(nfcModule->nfc, command, sizeof(command), frame,
+                      sizeof(frame), 1000))
+      continue;
+    reads++;
+    changed = millis() - 5001; // never the same UID twice
+    uint8_t length = sizeof(frame);
+    uint8_t request[255];
+    uint8_t notFound[] = {0x6A, 0x82};
+    while (nfcModule->nfc.TgGetData(request, &length))
+      nfcModule->nfc.TgSetData(notFound, sizeof(notFound));
+  }
+
+  delete nfcModule;
+  returnToMenu = true;
+}
+
+// Looks for the 13.56 MHz field of an active reader, hidden ones included.
+void ReaderFieldDetector() {
+  PN532 *nfcModule = openPn532();
+  if (!nfcModule)
+    return;
+
+  drawMainBorderWithTitle("Skimmer Hunter");
+  padprintln("Passe devagar perto da maquina.");
+  padprintln("Acusa qualquer leitor NFC ligado:");
+  padprintln("a propria maquina e celulares tambem.");
+  padprintln("Nao ve skimmer de tarja ou de chip.");
+  padprintln("[ESC] para sair.");
+
+  uint8_t frame[16];
+  uint8_t fieldOff[] = {0x32, 0x01, 0x00};
+  const bool ready = pn532Command(nfcModule->nfc, fieldOff, sizeof(fieldOff),
+                                  frame, sizeof(frame), 1000);
+  if (!ready)
+    displayError("PN532 nao respondeu", true);
+
+  int shown = -1;
+  uint32_t seenAt = 0;
+  bool seen = false;
+  while (ready && !check(EscPress)) {
+    uint8_t status[] = {0x04}; // GetGeneralStatus: error, field, targets
+    if (pn532Command(nfcModule->nfc, status, sizeof(status), frame,
+                     sizeof(frame), 100) &&
+        frame[8] == 0x01) {
+      seen = true;
+      seenAt = millis();
+    }
+    // Readers pulse their field: hold the warning between two pulses
+    const int now = seen && millis() - seenAt < 1000;
+    if (now != shown) {
+      shown = now;
+      printCenterFootnote(now ? "LEITOR NFC DETECTADO" : "Nenhum leitor perto  ");
+    }
   }
 
   delete nfcModule;

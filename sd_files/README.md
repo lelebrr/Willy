@@ -85,7 +85,8 @@ O cartão SD é essencial para o funcionamento completo do Willy Firmware. Ele p
 │
 ├── 📁 nfc/                       # Arquivos NFC/RFID
 │   ├── 📄 bruce_repo.rfid
-│   └── 📄 rickroll.rfid
+│   ├── 📄 rickroll.rfid
+│   └── ... modelos em branco
 │
 ├── 📁 portals/                   # Evil Portals
 │   ├── 📁 en/                    # English

@@ -14,7 +14,7 @@ aviso de que não tem função real. O código que existia por trás dele foi ap
 | Menu | Itens |
 |---|---|
 | BadUSB > Atks Avancados | Combo Worm, Delayed Payload, Cred Harvester, LED Exfil, Multi-OS Switcher, HID Timing Atk, Ransomware Sim, Persistent Backdoor |
-| RFID > Ataques | NFC Relay MITM, UID Collision, Live Injection, Skimmer Hunter, UID Obfuscator, NFC Worm, MSRP Sniffer |
+| RFID > Ataques | NFC Relay MITM, UID Collision, NFC Worm, MSRP Sniffer |
 | NRF24 > Ataques | Replay Attack, Impersonation MITM |
 | RF > Ataques | TPMS Spoof |
 | Bluetooth > Ataques Avancados | Mesh Worm |
@@ -123,6 +123,12 @@ Revisão completa em 01/01/2027, compilada, mas ainda não testada no aparelho:
 | O Fuzzer não ativava o cartão | Ativa, conta as respostas e salva um relatório |
 
 - **Ver conteudo** é novo: mostra os blocos e o texto ou link NDEF na tela.
+- **Copiar tag** é novo: grava UID, dados e chaves na tag nova e diz na tela o que a tag nova
+  não aceitou. A original fica salva no cartão SD.
+- **Dicionário no cartão SD**: `/WillyRFID/dicionario.dic`, usado em Testar Chaves Padrao.
+- **Escrever NDEF > WiFi** é novo: o Android encosta na tag e oferece a conexão.
+- **Live Injection, Skimmer Hunter e UID Obfuscator** deixaram de ser `[falso]`.
+- **Ciclo de Slots** voltou, no menu do Chameleon.
 - PN532 BLE e PN532 UART: menus em português e sem itens repetidos.
 
 ### WiFi

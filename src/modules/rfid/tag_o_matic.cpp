@@ -11,10 +11,12 @@
 #include "core/mykeyboard.h"
 #include "core/scrollableTextArea.h"
 #include "core/sd_functions.h"
+#include <WiFi.h>
 #include "esp_task_wdt.h" //Include for Headless mode (long write trigger watchdog in JS)
 
 #include "PN532.h"
 #include "RFID2.h"
+#include "tag_layout.h"
 
 #define NDEF_DATA_SIZE 100
 #define SCAN_DUMP_SIZE 5
@@ -125,12 +127,17 @@ void TagOMatic::loop() {
     case KEYS_MODE:
       test_keys();
       break;
+    case COPY_MODE:
+      copy_card();
+      break;
     }
   }
 }
 
 void TagOMatic::select_state() {
   options = {};
+  options.emplace_back(_read_uid ? "Copiar para outra tag" : "Copiar tag",
+                       [this]() { set_state(COPY_MODE); });
   if (_read_uid) {
     options.emplace_back("Ver conteudo", [this]() { set_state(VIEW_MODE); });
     options.emplace_back("Clonar UID", [this]() { set_state(CLONE_MODE); });
@@ -199,6 +206,7 @@ void TagOMatic::set_state(RFID_State state) {
   case CUSTOM_UID_MODE:
   case VIEW_MODE:
   case IDLE_MODE:
+  case COPY_MODE:
     break;
   }
   delay(300);
@@ -245,6 +253,9 @@ void TagOMatic::display_banner() {
   case KEYS_MODE:
     printSubtitle("TESTAR CHAVES");
     break;
+  case COPY_MODE:
+    printSubtitle("COPIAR TAG");
+    break;
   }
 
   tft.setTextSize(FP);
@@ -253,6 +264,8 @@ void TagOMatic::display_banner() {
                    willyConfig.bgColor);
   padprintln("Pressione [OK] para mudar.");
   tft.setTextColor(willyConfig.priColor, willyConfig.bgColor);
+  if (!sdcardMounted)
+    padprintln("[!] Sem cartao SD: salva na memoria interna");
   padprintln("");
 }
 
@@ -303,6 +316,8 @@ void TagOMatic::dump_ndef_details() {
   case RFIDInterface::NDEF_TEXT:
     payload_type = "Texto";
     break;
+  default:
+    payload_type = "WiFi";
   }
 
   padprintln("Tipo: " + payload_type);
@@ -393,6 +408,106 @@ void TagOMatic::clone_card() {
   } else {
     finish_operation(result, "UID gravado e conferido");
   }
+}
+
+// Reads the original, asks for the new tag and writes all it accepts
+void TagOMatic::copy_card() {
+  using Rfid = RFIDInterface;
+  auto wait_for = [](auto ready) {
+    while (!ready()) {
+      if (check(EscPress))
+        return false;
+      delay(50);
+    }
+    return true;
+  };
+
+  if (!_read_uid) {
+    padprintln("1. Aproxime a tag ORIGINAL");
+    if (!wait_for([&]() { return _rfid->read() == Rfid::SUCCESS; }))
+      return set_state(READ_MODE);
+    _read_uid = true;
+    // Kept on the card, to copy again without the original
+    String name = _rfid->printableUID.uid;
+    name.replace(" ", "");
+    if (sdcardMounted && !SD.exists("/WillyRFID/" + name + ".rfid"))
+      _rfid->save(name);
+  }
+  const bool classic = TagLayout::classicSectors(_rfid->uid.sak) > 0;
+  if (_rfid->printableUID.picc_type == "FeliCa" ||
+      (!classic && _rfid->strAllPages.isEmpty())) {
+    displayError("Esta tag nao pode ser copiada", true);
+    return set_state(READ_MODE);
+  }
+
+  int keys = classic ? -1 : 0;
+  if (classic) {
+    options = {
+        {"UID, dados e chaves", [&]() { keys = 1; }},
+        {"So UID e dados", [&]() { keys = 0; }},
+    };
+    loopOptions(options, MENU_TYPE_SUBMENU, "O que copiar?");
+  }
+  if (keys < 0)
+    return set_state(READ_MODE);
+
+  display_banner();
+  dump_card_details();
+  padprintln("");
+  padprintln("2. RETIRE a tag original");
+  int away = 0; // in a row, one missed answer is not enough
+  if (!wait_for([&]() {
+        away = _rfid->tag_in_field() ? 0 : away + 1;
+        return away >= 5;
+      }))
+    return set_state(READ_MODE);
+  padprintln("3. Aproxime a tag NOVA");
+  if (!wait_for([&]() { return _rfid->tag_in_field(); }))
+    return set_state(READ_MODE);
+
+  // A refused step can leave the tag asleep for a moment
+  auto step = [&](int (Rfid::*operation)()) {
+    int result = Rfid::TAG_NOT_PRESENT;
+    for (int i = 0; i < 5 && result == Rfid::TAG_NOT_PRESENT; i++) {
+      result = (_rfid->*operation)();
+      if (result == Rfid::TAG_NOT_PRESENT)
+        delay(100);
+    }
+    return result;
+  };
+  const int uid = step(&Rfid::clone);
+  int data = Rfid::TAG_NOT_PRESENT;
+  for (int i = 0; i < 5 && data == Rfid::TAG_NOT_PRESENT; i++) {
+    data = _rfid->write();
+    if (data == Rfid::TAG_NOT_PRESENT)
+      delay(100);
+  }
+  // Keys last, and only over good data: they can close the sector
+  const bool withKeys = keys && data == Rfid::SUCCESS;
+  const int trailers = withKeys ? step(&Rfid::write_keys) : Rfid::CANCELLED;
+
+  current_state = IDLE_MODE;
+  drawMainBorderWithTitle("COPIAR TAG");
+  printSubtitle(data == Rfid::SUCCESS ? "RESULTADO" : "COPIA FALHOU");
+  padprintln("");
+  if (uid == Rfid::FAILURE || uid == Rfid::NOT_IMPLEMENTED)
+    padprintln("UID: NAO MUDOU. A tag nova nao e \"magic\", o UID dela e fixo.");
+  else
+    padprintln("UID: " + String(uid == Rfid::SUCCESS ? "igual ao original"
+                                                     : Rfid::statusMessage(uid)));
+  padprintln("Dados: " + String(data == Rfid::SUCCESS
+                                    ? "gravados e conferidos"
+                                    : Rfid::statusMessage(data)));
+  if (keys)
+    padprintln("Chaves: " +
+               String(!withKeys                     ? "nao gravadas"
+                      : trailers == Rfid::SUCCESS ? "gravadas e conferidas"
+                                                  : Rfid::statusMessage(trailers)));
+  if (!_rfid->pageReadSuccess)
+    padprintln("[!] So " + String(_rfid->dataPages) + " de " +
+               String(_rfid->totalPages) + " blocos da original foram lidos");
+  padprintln("");
+  padprintln("[OK] menu   [ESC] sair");
 }
 
 void TagOMatic::write_custom_uid() {
@@ -491,6 +606,7 @@ void TagOMatic::create_ndef_message() {
   options = {
       {"Texto", [this]() { create_ndef_text(); }},
       {"URL", [this]() { create_ndef_url(); }},
+      {"WiFi", [this]() { create_ndef_wifi(); }},
   };
 
   loopOptions(options);
@@ -500,6 +616,8 @@ void TagOMatic::create_ndef_message() {
 void TagOMatic::finish_ndef(const String &text, byte offset) {
   auto &message = _rfid->ndefMessage;
   memcpy(message.payload + offset, text.c_str(), text.length());
+  message.header = 0xD1;
+  message.tnf = 1;
   message.payloadSize = text.length() + offset;
   message.messageSize = message.payloadSize + 4;
   _ndef_created = true;
@@ -512,6 +630,35 @@ void TagOMatic::create_ndef_text() {
   _rfid->ndefMessage.payloadType = RFIDInterface::NDEF_TEXT;
   memcpy(_rfid->ndefMessage.payload, "\x02pt", 3); // language size and code
   finish_ndef(text, 3);
+}
+
+// An Android phone that touches the tag offers to join the network
+void TagOMatic::create_ndef_wifi() {
+  static const char TYPE[] = "application/vnd.wfa.wsc";
+  const String ssid = keyboard(WiFi.SSID(), 32, "Nome da rede:");
+  if (ssid.isEmpty() || ssid == "\x1B")
+    return;
+  const String password = keyboard(willyConfig.getWifiPassword(ssid), 63,
+                                   "Senha (vazio = aberta):");
+  if (password == "\x1B")
+    return;
+  if (!password.isEmpty() && password.length() < 8) {
+    displayError("A senha tem no minimo 8 letras", true);
+    return;
+  }
+
+  const std::string content =
+      TagLayout::wifiCredential(ssid.c_str(), password.c_str());
+  auto &message = _rfid->ndefMessage;
+  const size_t typeLength = sizeof(TYPE) - 1;
+  message.header = 0xD2;
+  message.tnf = typeLength;
+  message.payloadType = TYPE[0];
+  memcpy(message.payload, TYPE + 1, typeLength - 1);
+  memcpy(message.payload + typeLength - 1, content.data(), content.size());
+  message.payloadSize = content.size();
+  message.messageSize = content.size() + typeLength + 3;
+  _ndef_created = true;
 }
 
 void TagOMatic::create_ndef_url() {
@@ -561,6 +708,7 @@ void TagOMatic::load_file() {
   delay(500);
 
   options = {
+      {"Copiar para outra tag", [this]() { set_state(COPY_MODE); }},
       {"Ver conteudo", [this]() { set_state(VIEW_MODE); }},
       {"Clonar UID", [this]() { set_state(CLONE_MODE); }},
       {"Gravar dados", [this]() { set_state(WRITE_MODE); }},

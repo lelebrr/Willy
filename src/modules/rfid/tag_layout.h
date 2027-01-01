@@ -47,6 +47,22 @@ constexpr bool keyBReadable(const uint8_t *trailer) {
   return !c1 && !(c2 && c3);
 }
 
+// Whether a trailer can go to another tag: consistent access bits (wrong ones
+// kill the sector for good) and both keys known. Unknown keys are dumped as
+// zeros, so a real key A of zeros is refused too.
+constexpr bool trailerComplete(const uint8_t *trailer) {
+  const int c1 = trailer[7] >> 4, c2 = trailer[8] & 0x0F, c3 = trailer[8] >> 4;
+  if ((trailer[6] & 0x0F) != (c1 ^ 0x0F) || trailer[6] >> 4 != (c2 ^ 0x0F) ||
+      (trailer[7] & 0x0F) != (c3 ^ 0x0F))
+    return false;
+  bool keyA = false, keyB = false;
+  for (int i = 0; i < 6; i++) {
+    keyA = keyA || trailer[i];
+    keyB = keyB || trailer[10 + i];
+  }
+  return keyA && (keyB || keyBReadable(trailer));
+}
+
 // First page after the user memory of an Ultralight/NTAG. What comes next is
 // lock bits, configuration and password: writing there can lock the tag.
 // `cc` is page 3, used when the page count is not one of the known chips.
@@ -93,6 +109,24 @@ constexpr const char *ultralightName(int totalPages) {
   default:
     return nullptr;
   }
+}
+
+// Payload of the NDEF record that makes an Android phone join a network
+// ("application/vnd.wfa.wsc"). No password means an open network.
+inline std::string wifiCredential(const std::string &ssid,
+                                  const std::string &password) {
+  auto field = [](uint16_t id, const std::string &value) {
+    return std::string{(char)(id >> 8), (char)id, (char)(value.size() >> 8),
+                       (char)value.size()} +
+           value;
+  };
+  const bool open = password.empty();
+  return field(0x100E,
+               field(0x1026, "\x01") + field(0x1045, ssid) +
+                   field(0x1003, {0, (char)(open ? 0x01 : 0x20)}) + // WPA2
+                   field(0x100F, {0, (char)(open ? 0x01 : 0x08)}) + // AES
+                   field(0x1027, password) +
+                   field(0x1020, std::string(6, (char)0xFF))); // any device
 }
 
 inline std::string uriPrefix(uint8_t code) {
