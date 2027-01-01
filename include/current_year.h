@@ -1,2 +1,2 @@
 #pragma once
-#define CURRENT_YEAR 2026
+#define CURRENT_YEAR 2027
