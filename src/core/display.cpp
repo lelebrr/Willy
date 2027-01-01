@@ -1,6 +1,7 @@
 #include "display.h"
 #include "core/wifi/webInterface.h" // for server
 #include "core/wifi/wg.h" //for isConnectedWireguard to print wireguard lock
+#include "settings.h" // for setBrightness/getBrightness
 #include "utils.h"
 #include <Arduino.h>
 #include <FreeRTOS.h>
