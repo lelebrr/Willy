@@ -785,7 +785,7 @@ void RCSwitch_RAW_Bit_send(RfCodes data) {
   bool currentlogiclevel = false;
   int nRepeatTransmit = 1;
   for (int nRepeat = 0; nRepeat < nRepeatTransmit; nRepeat++) {
-    int currentBit = data.data.length();
+    int currentBit = data.data.length() - 1;
     while (currentBit >= 0) { // Starts from the end of the string until the max
                               // number of bits to send
       char c = data.data[currentBit];

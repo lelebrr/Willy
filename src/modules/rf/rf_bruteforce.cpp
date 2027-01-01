@@ -145,10 +145,10 @@ void rf_bruteforce() {
     loopOptions(options);
 
     switch (option) {
-        case 1: rf_brute_frequency();
-        case 2: rf_brute_repeats();
-        case 3: rf_brute_protocol();
-        case 4: rf_brute_start();
+        case 1: rf_brute_frequency(); break;
+        case 2: rf_brute_repeats(); break;
+        case 3: rf_brute_protocol(); break;
+        case 4: rf_brute_start(); break;
         case 5: return;
     }
 }

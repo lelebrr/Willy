@@ -365,45 +365,7 @@ void RFScan::set_threshold() {
   };
   loopOptions(options);
 }
-/*
-// Using similar function from rf_utils.h
-void RFScan::set_range() {
-    bool chooseFixedOpt = false;
 
-    options = {
-        {String("Fxd [" + String(willyConfigPins.rfFreq) + "]").c_str(),
-         [=]() { willyConfigPins.setRfScanRange(willyConfigPins.rfScanRange, 1);
-} },
-        {"Choose Fxd",                                                   [&]() {
-chooseFixedOpt = true; } }, {subghz_frequency_ranges[0], [=]() {
-willyConfigPins.setRfScanRange(0); }}, {subghz_frequency_ranges[1], [=]() {
-willyConfigPins.setRfScanRange(1); }}, {subghz_frequency_ranges[2], [=]() {
-willyConfigPins.setRfScanRange(2); }}, {subghz_frequency_ranges[3], [=]() {
-willyConfigPins.setRfScanRange(3); }},
-    };
-
-    loopOptions(options);
-
-    if (chooseFixedOpt) { // Range
-        options.clear();
-        int ind = 0;
-        int arraySize = sizeof(subghz_frequency_list) /
-sizeof(subghz_frequency_list[0]); for (int i = 0; i < arraySize; i++) { String
-tmp = String(subghz_frequency_list[i], 2) + "Mhz";
-            options.emplace_back(tmp.c_str(), [=]() { willyConfigPins.rfFreq =
-subghz_frequency_list[i]; }); if (int(frequency * 100) ==
-int(subghz_frequency_list[i] * 100)) ind = i;
-        }
-        loopOptions(options, ind);
-        options.clear();
-        willyConfigPins.setRfScanRange(willyConfigPins.rfScanRange, 1);
-    }
-
-    if (willyConfigPins.rfFxdFreq) displayTextLine("Scan freq set to " +
-String(willyConfigPins.rfFreq)); else displayTextLine("Range set to " +
-String(subghz_frequency_ranges[willyConfigPins.rfScanRange]));
-}
-*/
 void display_info(RfCodes received, int signals, bool ReadRAW, bool codesOnly,
                   bool autoSave, String title) {
   if (title != "")
@@ -605,10 +567,10 @@ String rf_scan(float start_freq, float stop_freq, int max_loops) {
           Serial.print(mark_freq);
           Serial.print(F(" Rssi: "));
           Serial.println(mark_rssi);
+          out += String(mark_freq) + ",";
           mark_rssi = -100;
           compare_freq = 0;
           mark_freq = 0;
-          out += String(mark_freq) + ",";
         } else {
           compare_freq = mark_freq * 100;
           freq = mark_freq - 0.10;
@@ -632,7 +594,6 @@ String RCSwitch_Read(float frequency, int max_loops, bool raw) {
 
   char hexString[64];
 
-RestartRec:
   drawMainBorder();
   tft.setCursor(10, 28);
   tft.setTextSize(FP);
@@ -749,30 +710,6 @@ RestartRec:
       }
       // headless mode
       return subfile_out;
-
-      if (check(SelPress)) {
-        int chosen = 0;
-        options = {
-            {"Replay signal", [&]() { chosen = 1; }},
-            {"Save signal", [&]() { chosen = 2; }},
-        };
-        loopOptions(options);
-        if (chosen == 1) {
-          rcswitch.disableReceive();
-          sendRfCommand(received);
-          addToRecentCodes(received);
-          goto RestartRec;
-        } else if (chosen == 2) {
-          decimalToHexString(received.key, hexString);
-          RCSwitch_SaveSignal(frequency, received, raw, hexString);
-          vTaskDelay(1000 / portTICK_PERIOD_MS);
-          drawMainBorder();
-          tft.setCursor(10, 28);
-          tft.setTextSize(FP);
-          tft.println("Aguardando um " + String(frequency) + " MHz " +
-                      "sinal.");
-        }
-      }
     }
     if (max_loops > 0) {
       // headless mode, quit if nothing received after max_loops
